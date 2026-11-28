@@ -579,7 +579,9 @@
       <div class="admin-section" id="tab-vendas">
         <div class="admin-card">
           <h3>Vendas <button class="btn btn-outline btn-sm" id="salesRefresh" style="float:right;">↻ Atualizar</button></h3>
-          <div id="salesContent"></div>
+          <div id="salesStats" class="stats-grid"></div>
+          <div class="hint" id="salesCount" style="margin:.5rem 0;"></div>
+          <div id="salesTable"></div>
         </div>
       </div>
 
@@ -597,13 +599,14 @@
           <div class="form-group"><label>Subtítulo</label><input type="text" data-content="contato.subtitle"></div>
           <div class="form-group"><label>Heading</label><input type="text" data-content="contato.heading"></div>
           <div class="form-group"><label>Descrição</label><input type="text" data-content="contato.description"></div>
-          <div id="socialsEditor"></div>
+          <div id="socialEditor"></div>
         </div>
       </div>
 
       <div class="admin-section" id="tab-usuarios">
         <div class="admin-card">
           <h3>Usuários <button class="btn btn-outline btn-sm" id="usersRefresh" style="float:right;">↻ Atualizar</button></h3>
+          <div class="hint" id="usersCount" style="margin:.25rem 0 .75rem;"></div>
           <div id="usersTable"></div>
         </div>
       </div>
@@ -636,6 +639,11 @@
       </div>
     </main>
   </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span id="toastIcon" aria-hidden="true">✦</span>
+  <span id="toastMsg"></span>
 </div>
 
 <script type="module" src="js/site.js?v=1001"></script>
