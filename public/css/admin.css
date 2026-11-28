@@ -1051,3 +1051,260 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   .backup-grid { grid-template-columns: repeat(2, 1fr); }
   .backup-card .value { font-size: 1.05rem; }
 }
+
+/* ─── Auditória completa — editores sem estilo ───────────── */
+
+/* Cabeçalhos de editores (padrão comum: título/count + ação) */
+.albums-editor__header,
+.plans-editor__header,
+.playlists-editor__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.1rem;
+}
+
+/* Frases — aba Filosofia (frases.js) */
+.frases-editor__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+}
+.frases-editor__count {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-dim, #b0a9a0);
+}
+.frases-editor__list {
+  display: grid;
+  gap: 0.9rem;
+}
+.frase-editor__preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.frase-preview {
+  flex: 1 1 240px;
+  min-width: 0;
+  border-left: 3px solid var(--accent, #d4af37);
+  background: rgba(212, 175, 55, 0.05);
+  border-radius: 0 10px 10px 0;
+  padding: 0.6rem 0.9rem;
+}
+.frase-preview p {
+  margin: 0;
+  font-family: 'Playfair Display', serif;
+  font-style: italic;
+  font-size: 0.95rem;
+  color: var(--text, #eee9e0);
+  line-height: 1.5;
+}
+.frase-preview .author {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--text-dim, #b0a9a0);
+  text-align: right;
+}
+.frase-editor__order {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+.frase-order-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255,255,255,0.15));
+  background: rgba(255,255,255,0.03);
+  color: var(--text, #eee9e0);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.frase-order-btn:hover:not(:disabled) {
+  border-color: var(--accent, #d4af37);
+  color: var(--accent, #d4af37);
+  background: rgba(212, 175, 55, 0.08);
+}
+.frase-order-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Cartões de item (frase/playlist) — track-editor genérico */
+.track-editor,
+.frase-editor,
+.playlist-editor {
+  border: 1px solid var(--border, rgba(255,255,255,0.08));
+  border-radius: 12px;
+  background: rgba(255,255,255,0.02);
+  padding: 1rem;
+  margin-bottom: 0.9rem;
+  min-width: 0;
+}
+.track-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.playlists-editor__list {
+  display: grid;
+  gap: 0.9rem;
+}
+
+/* Vendas — toolbar, grupos e paginação (sales.js) */
+.sales-toolbar {
+  border: 1px solid var(--border, rgba(255,255,255,0.08));
+  border-radius: 12px;
+  background: rgba(255,255,255,0.02);
+  padding: 0.8rem 1rem;
+  margin-bottom: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.sales-toolbar__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.sales-toolbar__label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-dim, #b0a9a0);
+  min-width: 9.5rem;
+}
+.sales-group-title {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.05rem;
+  margin: 1.4rem 0 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
+}
+.sales-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 1rem 0 0.25rem;
+  flex-wrap: wrap;
+}
+.sales-pagination__btn {
+  appearance: none;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255,255,255,0.15));
+  background: transparent;
+  color: var(--text, #eee9e0);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.sales-pagination__btn:hover:not(:disabled) {
+  border-color: var(--accent, #d4af37);
+  color: var(--accent, #d4af37);
+}
+.sales-pagination__btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.sales-pagination__btn.is-active {
+  background: var(--accent, #d4af37);
+  border-color: var(--accent, #d4af37);
+  color: #0b0a0c;
+  font-weight: 600;
+}
+.sales-pagination__info,
+.sales-pagination--info {
+  font-size: 0.78rem;
+  color: var(--text-dim, #b0a9a0);
+  justify-content: center;
+}
+
+/* Badges de status de assinatura (sales.js) */
+.badge-mini.badge-pending {
+  background: rgba(240, 161, 0, 0.15);
+  color: var(--warning, #f0a100);
+}
+.badge-mini.badge-paused {
+  background: rgba(96, 165, 250, 0.15);
+  color: #60a5fa;
+}
+.badge-mini.badge-canceled {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--danger, #f87171);
+}
+
+/* Caixas de estado */
+.admin-warning-box {
+  border: 1px solid rgba(240, 161, 0, 0.4);
+  border-radius: 10px;
+  background: rgba(240, 161, 0, 0.05);
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+.admin-warning-box p { margin: 0; }
+.error-box {
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 10px;
+  background: rgba(248, 113, 113, 0.05);
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+.error-box p { margin: 0; color: var(--danger, #f87171); }
+.loading {
+  color: var(--text-dim, #b0a9a0);
+  text-align: center;
+  padding: 2rem 0;
+  font-size: 0.9rem;
+}
+.loading-hint { opacity: 0.7; animation: jm-pulse 1.4s ease-in-out infinite; }
+@keyframes jm-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 0.3; }
+}
+
+/* Miniplayer admin — botões de ícone e fila */
+.amp-btn--icon { font-size: 15px; }
+.amp-btn--icon[aria-pressed="true"] { color: #1ed760; }
+.amp-queue__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 0.5rem;
+}
+.amp-queue__list:empty { display: none; }
+
+@media (max-width: 640px) {
+  .sales-toolbar__label { min-width: 100%; }
+  .frase-editor__preview-wrap { flex-direction: column; align-items: stretch; }
+  .frase-preview { flex-basis: auto; }
+}
+
+/* Progresso de upload (uploads.js) */
+.pct {
+  color: var(--warning, #f0a100);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
