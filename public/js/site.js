@@ -117,6 +117,7 @@ async function boot() {
     try {
       initRadio({
         isPremium,
+        toast,
         findAlbum,
         findTrackByIndex,
         playFromDiscography,
@@ -1445,7 +1446,7 @@ function bindGlobalEvents() {
     });
   }
 
-  document.getElementById('navRadioLink')?.addEventListener('click', (e) => { e.preventDefault(); openRadioModal(); });
+  document.getElementById('navRadioLink')?.addEventListener('click', (e) => { e.preventDefault(); openRadioModalUI(); });
   document.getElementById('loginBtn')?.addEventListener('click', () => openModal('loginModal'));
   document.getElementById('signupBtn')?.addEventListener('click', () => openModal('signupModal'));
   document.getElementById('userChip')?.addEventListener('click', openAccountModal);
@@ -1657,7 +1658,43 @@ function initPlayer() {
   console.log('[player] init OK');
 }
 
+// ─── Rádio: modal funcional (auditoria 28/11/2026) ────────────
+// O navRadioLink chamava openRadioModal() direto: o #radioModal
+// (header + #radioContent) nunca era exibido nem preenchido. Agora
+// o link abre o modal com os botões; openRadioModal() da rádio
+// continua sendo quem verifica premium e inicia a fila embaralhada.
+function openRadioModalUI() {
+  const content = document.getElementById('radioContent');
+  if (!content) { openRadioModal(); return; }
+
+  const active = isRadioActive();
+  content.innerHTML = `
+    <div class="radio-actions">
+      <button type="button" class="radio-play" id="radioPlayBtn">
+        <span aria-hidden="true">▶</span> ${active ? 'Reiniciar rádio' : 'Tocar rádio'}
+      </button>
+      ${active ? '<button type="button" class="radio-stop" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>' : ''}
+    </div>
+    <p class="radio-note">${active
+      ? 'A rádio está tocando — a fila embaralhada continua até você encerrar.'
+      : 'Toda a discografia em ordem aleatória; ao terminar, recomeça do início — sem parar.'}</p>`;
+
+  document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
+    const ok = openRadioModal();
+    closeModal('radioModal');
+    if (ok) toast('📻 Rádio iniciada — toda a discografia, sem parar.', '📻');
+  });
+  document.getElementById('radioStopBtn')?.addEventListener('click', () => {
+    resetRadio();
+    closeModal('radioModal');
+    toast('Rádio encerrada. A faixa atual termina normalmente.', '⏹');
+  });
+
+  openModal('radioModal');
+}
+
 function checkAlbumHash() {
+  if (location.hash === '#planos') { openModal('plansModal'); return; }
   const m = location.hash.match(/^#album-(.+)$/);
   if (!m) return;
   const id = decodeURIComponent(m[1]);
