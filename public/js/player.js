@@ -1381,6 +1381,14 @@ window.toggleRepeat = () => {
   showToast(`Repetição: ${repeatMode === 'off' ? 'Desligada' : repeatMode === 'all' ? 'Álbum' : 'Música'}`);
 };
 
+// Botão "Assinar" do header (player.html chama via onclick).
+// O modal de planos vive no site — redireciona para a home com a
+// hash que o site.js agora trata (checkAlbumHash: '#planos').
+window.abrirModalAssinatura = () => {
+  try { window.location.href = '/#planos'; }
+  catch (e) { console.warn('[player] Redirecionamento para planos falhou:', e); }
+};
+
 // ─── ABRIR ÁLBUM ───
 window.abrirAlbum = async (albumId) => {
   albumId = normalizeTrackId(albumId);
@@ -1522,6 +1530,20 @@ window.abrirPlaylist = async (playlistId) => {
   }
 };
 
+// Fila da rádio salva pelo radio.js (modo legado, sessionStorage).
+// O redirect /player.html?radio=true era um beco sem saída — agora
+// a faixa atual da fila é retomada de fato.
+function readRadioQueueEntry() {
+  try {
+    const q = JSON.parse(sessionStorage.getItem('radio_queue') || 'null');
+    if (!Array.isArray(q) || !q.length) return null;
+    let idx = parseInt(sessionStorage.getItem('radio_index') || '0', 10);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= q.length) idx = 0;
+    const entry = q[idx];
+    return entry && normalizeTrackId(entry.trackId) ? String(entry.trackId) : null;
+  } catch { return null; }
+}
+
 // ─── BOOT ───
 async function bootPlayer() {
   if (isBooted) return;
@@ -1611,6 +1633,12 @@ async function bootPlayer() {
   if (trackId) {
     const result = await playTrack(trackId, { contextHint: null });
     if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, trackId);
+  } else if (params.get('radio') === 'true') {
+    const radioEntry = readRadioQueueEntry();
+    if (radioEntry) {
+      const result = await playTrack(radioEntry, { contextHint: null });
+      if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, radioEntry);
+    } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
   } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
 }
 
