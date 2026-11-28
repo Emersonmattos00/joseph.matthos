@@ -3483,3 +3483,45 @@ section[aria-labelledby="destaqueTitle"] {
   outline: 2px solid var(--amz-cyan);
   outline-offset: 2px;
 }
+
+/* ── RÁDIO JOSEPH MATTHOS (modal) — auditoria 28/11/2026 ────── */
+.radio-header { text-align: center; margin-bottom: 1.1rem; }
+.radio-icon { font-size: 2.6rem; line-height: 1; margin-bottom: 0.4rem; }
+.radio-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 1.25rem 0 0.75rem;
+}
+.radio-play,
+.radio-stop {
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  padding: 0.8rem 1.6rem;
+  border-radius: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.radio-play { background: var(--accent); color: var(--bg, #0b0a0c); border: 1px solid var(--accent); }
+.radio-play:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(212, 175, 55, 0.25); }
+.radio-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-stop { background: transparent; color: var(--text); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); }
+.radio-stop:hover { border-color: var(--danger, #f87171); color: var(--danger, #f87171); }
+.radio-stop:focus-visible { outline: 2px solid var(--danger, #f87171); outline-offset: 2px; }
+.radio-note {
+  text-align: center;
+  color: var(--text-dim, #b0a9a0);
+  font-size: 0.82rem;
+  margin: 0.4rem auto 0;
+  max-width: 46ch;
+}
+@media (max-width: 640px) {
+  .radio-actions { flex-direction: column; }
+  .radio-play, .radio-stop { width: 100%; justify-content: center; }
+}
