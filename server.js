@@ -56,7 +56,10 @@ function isPublicPath(urlPath) {
 }
 
 // ─── Estáticos com whitelist ────────────────────────────────
-const staticMiddleware = express.static(__dirname, {
+// AUDIT-28/11: servir de public/ — antes usava __dirname (raiz do repo),
+// e em deploy Node/Render TODAS as páginas/estáticos davam 404.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const staticMiddleware = express.static(PUBLIC_DIR, {
   extensions: ['html'],
   index: 'index.html',
   dotfiles: 'deny',
@@ -111,7 +114,7 @@ app.get('*', (req, res, next) => {
   if (!isPublicPath(req.path) && req.path !== '/') {
     return res.status(404).send('Página não encontrada.');
   }
-  res.sendFile(path.join(__dirname, 'index.html'), (error) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'index.html'), (error) => {
     if (error && !res.headersSent) next(error);
   });
 });
