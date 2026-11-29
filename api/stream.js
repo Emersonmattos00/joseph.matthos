@@ -28,7 +28,7 @@
        (503 CDN_UNAVAILABLE em toda prévia — "falha ao carregar").
    ============================================================ */
 
-const { eq, and, gt, lte } = require('drizzle-orm');
+const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
 const { db } = require('./_db');
 const { tracks, rentals, subscriptions } = require('../src/schema.js');
 const { getAuthUser, clientIp, ALLOWED_ORIGINS } = require('./_lib');
@@ -148,15 +148,24 @@ module.exports = async (req, res) => {
         )).limit(1);
 
       if (!sub) {
+        // Aluguel da faixa exata OU do álbum inteiro ao qual ela pertence
+        // (produtos de álbum criam rentals com trackId NULL — sem isto o
+        // aluguel de álbum pago nunca liberava o áudio completo).
+        const rentalConds = [
+          eq(rentals.userId, user.id),
+          eq(rentals.status, 'ACTIVE'),
+          lte(rentals.startsAt, new Date().toISOString()),
+          gt(rentals.expiresAt, new Date().toISOString()),
+          track.albumId
+            ? or(
+                eq(rentals.trackId, trackId),
+                and(eq(rentals.albumId, track.albumId), isNull(rentals.trackId))
+              )
+            : eq(rentals.trackId, trackId),
+        ];
         const [rental] = await db.select({ id: rentals.id })
           .from(rentals)
-          .where(and(
-            eq(rentals.userId, user.id),
-            eq(rentals.trackId, trackId),
-            eq(rentals.status, 'ACTIVE'),
-            lte(rentals.startsAt, new Date().toISOString()),
-            gt(rentals.expiresAt, new Date().toISOString())
-          )).limit(1);
+          .where(and(...rentalConds)).limit(1);
         if (rental) accessLevel = 'full';
       } else {
         accessLevel = 'full';
