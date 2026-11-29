@@ -26,6 +26,17 @@
        público do bucket (comportamento original). A versão que
        exigia env-only quebrava o player em deploys sem a variável
        (503 CDN_UNAVAILABLE em toda prévia — "falha ao carregar").
+
+   Corrige (V2 — auditoria de 29/11/2026):
+   S6  Prévia com fallback de coluna: previewPath || previewKey.
+       Registros legados (importações antigas / scripts de correção)
+       podem ter somente preview_key preenchida — a versão anterior
+       devolvia PREVIEW_NOT_AVAILABLE (404) para essas faixas. O
+       áudio completo já tinha fallback análogo (S3).
+   S7  302 com Cache-Control: private, no-store — o destino do
+       redirect reflete a decisão de autorização (prévia pública vs.
+       URL assinada premium) e não deve ser reutilizado pelo
+       navegador após logout, downgrade ou expiração de aluguel.
    ============================================================ */
 
 const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
@@ -59,6 +70,12 @@ function encodeObjectKey(key) {
 function sendError(res, status, code, message = '') {
   res.setHeader('Content-Type', 'application/json');
   return res.status(status).json({ ok: false, error: code, message: message || code });
+}
+
+// S7: redirect de decisão de autorização nunca é cacheável
+function sendRedirect(res, url) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.redirect(302, url);
 }
 
 function setCorsHeaders(req, res) {
@@ -117,6 +134,7 @@ module.exports = async (req, res) => {
       title: tracks.title,
       fullPath: tracks.fullPath,
       previewPath: tracks.previewPath,
+      previewKey: tracks.previewKey, // S6: fallback para registros legados
       streamKey: tracks.streamKey,
       status: tracks.status
     }).from(tracks).where(eq(tracks.id, trackId)).limit(1);
@@ -191,19 +209,19 @@ module.exports = async (req, res) => {
       if (typeof signedUrl !== 'string' || !signedUrl.startsWith('https://')) {
         throw new Error('URL assinada inválida.');
       }
-      return res.redirect(302, signedUrl);
+      return sendRedirect(res, signedUrl);
     }
 
-    // Prévia → CDN pública (env obrigatória — S4)
+    // Prévia → CDN pública (S4: env primeiro, fallback no CDN do bucket)
     if (!CDN_BASE || !CDN_BASE.startsWith('https://')) {
       console.error('[stream] R2_PUBLIC_BASE_URL ausente/inválida para prévias.');
       return sendError(res, 503, 'CDN_UNAVAILABLE',
         'Serviço de áudio temporariamente indisponível.');
     }
-    const previewKey = track.previewPath;
+    const previewKey = track.previewPath || track.previewKey; // S6: fallback legado
     if (!previewKey) return sendError(res, 404, 'PREVIEW_NOT_AVAILABLE');
 
-    return res.redirect(302, `${CDN_BASE}/${encodeObjectKey(previewKey)}`);
+    return sendRedirect(res, `${CDN_BASE}/${encodeObjectKey(previewKey)}`);
   } catch (storageErr) {
     console.error('[stream] falha na entrega:', storageErr.message);
     if (!res.headersSent) {
