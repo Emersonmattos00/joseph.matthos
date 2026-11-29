@@ -21,7 +21,7 @@ const {
   signHmac, verifyHmac, verifyScrypt, generateScryptHash, timingSafeEq, checkOrigin, IS_PROD
 } = require('./_lib');
 
-const { db, eq, and, asc, desc, gte, drizzleSql, inArray, sql, isNull } = require('./_db');
+const { db, eq, and, asc, desc, gte, drizzleSql, inArray, isNull } = require('./_db');
 const schema = require('./_db').schema;
 const {
   tracks, albums, artists, orders, orderItems, rentals, paymentsEvents,
@@ -508,7 +508,7 @@ async function handleUploadConfirm(req, res, session) {
           eq(uploadIntents.path, path),
           eq(uploadIntents.kind, kind),
           isNull(uploadIntents.consumedAt),
-          sql`${uploadIntents.expiresAt} > NOW()`
+          drizzleSql`${uploadIntents.expiresAt} > NOW()`
         ))
         .returning({
           id: uploadIntents.id, path: uploadIntents.path, kind: uploadIntents.kind,
@@ -576,8 +576,8 @@ async function handleReconcileUploads(req, res, session) {
       consumedAt: uploadIntents.consumedAt
     }).from(uploadIntents)
       .where(and(
-        sql`${uploadIntents.consumedAt} IS NOT NULL`,
-        sql`${uploadIntents.consumedAt} > ${cutoffIso}`,
+        drizzleSql`${uploadIntents.consumedAt} IS NOT NULL`,
+        drizzleSql`${uploadIntents.consumedAt} > ${cutoffIso}`,
         eq(uploadIntents.adminUser, session.user)
       ))
       .orderBy(desc(uploadIntents.consumedAt))
@@ -995,7 +995,7 @@ async function handleDeleteUser(req, res, session) {
         email: `anon_${userId}@deleted.local`,
         name: 'Usuário Anonimizado',
         passwordHash: null,
-        sessionVersion: sql`${users.sessionVersion} + 1`,
+        sessionVersion: drizzleSql`${users.sessionVersion} + 1`,
         updatedAt: anonymizedAt
       }).where(eq(users.id, userId));
     });
@@ -1065,7 +1065,7 @@ async function handleCreateAlbum(req, res, session) {
       const [artist] = await tx.select({ id: artists.id }).from(artists).limit(1);
       if (!artist) { const err = new Error('ARTIST_NOT_FOUND'); err.code = 'ARTIST_NOT_FOUND'; throw err; }
 
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`album:create:${slug}`}))`);
+      await tx.execute(drizzleSql`SELECT pg_advisory_xact_lock(hashtext(${`album:create:${slug}`}))`);
 
       const [dup] = await tx.select({ id: albums.id }).from(albums).where(eq(albums.slug, slug)).limit(1);
       if (dup) { const err = new Error('SLUG_CONFLICT'); err.code = 'SLUG_CONFLICT'; throw err; }
@@ -1143,7 +1143,7 @@ async function handleDeleteAlbum(req, res, session) {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
+      await tx.execute(drizzleSql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
 
       const [album] = await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId)).limit(1);
       if (!album) { const err = new Error('ALBUM_NOT_FOUND'); err.code = 'ALBUM_NOT_FOUND'; throw err; }
@@ -1236,9 +1236,9 @@ async function handleCreateTrack(req, res, session) {
       const [album] = await tx.select({ artistId: albums.artistId }).from(albums).where(eq(albums.id, albumId)).limit(1);
       if (!album) { const err = new Error('ALBUM_NOT_FOUND'); err.code = 'ALBUM_NOT_FOUND'; throw err; }
 
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
+      await tx.execute(drizzleSql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
 
-      const rows = await tx.select({ n: sql`COALESCE(MAX(${tracks.trackNumber}), 0)` })
+      const rows = await tx.select({ n: drizzleSql`COALESCE(MAX(${tracks.trackNumber}), 0)` })
         .from(tracks).where(eq(tracks.albumId, albumId));
       const nextNumber = Number(rows[0]?.n || 0) + 1;
 
@@ -1269,7 +1269,7 @@ async function assertPathFromConsumedIntent(path, adminUser) {
     .where(and(
       eq(uploadIntents.path, path),
       eq(uploadIntents.adminUser, adminUser),
-      sql`${uploadIntents.consumedAt} IS NOT NULL`
+      drizzleSql`${uploadIntents.consumedAt} IS NOT NULL`
     )).limit(1);
   return Boolean(row);
 }
@@ -1400,7 +1400,7 @@ async function handleDeleteTrack(req, res, session) {
 
       storageKeys = [row.previewPath, row.fullPath, row.streamKey, row.masterKey].filter(Boolean); // UP-04
 
-      if (row.albumId) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${row.albumId}))`);
+      if (row.albumId) await tx.execute(drizzleSql`SELECT pg_advisory_xact_lock(hashtext(${row.albumId}))`);
 
       const deleted = await tx.delete(tracks).where(eq(tracks.id, trackId)).returning({ id: tracks.id });
       if (!deleted.length) { const err = new Error('TRACK_NOT_FOUND'); err.code = 'TRACK_NOT_FOUND'; throw err; }
@@ -1446,7 +1446,7 @@ async function handleReorderTracks(req, res, session) {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
+      await tx.execute(drizzleSql`SELECT pg_advisory_xact_lock(hashtext(${albumId}))`);
 
       const currentTracks = await tx.select({ id: tracks.id }).from(tracks).where(eq(tracks.albumId, albumId));
       if (currentTracks.length !== ids.size) { const err = new Error('TRACK_COUNT_MISMATCH'); err.code = 'TRACK_COUNT_MISMATCH'; throw err; }
@@ -1824,4 +1824,4 @@ function isUuid(s) {
 
 function addDaysIso(days) {
   return new Date(Date.now() + days * 86400000).toISOString();
-                               }
+                                          }
