@@ -299,6 +299,24 @@ async function loadPublicData() {
   }
 }
 
+// P1 (auditoria 28/11/2026): o access token dura 15 min e NADA no cliente
+// chamava POST /api/auth?action=refresh — a sessão morria a cada carregamento
+// após 15 min, apesar do cookie de refresh de 30 dias. Tenta renovar uma
+// única vez quando o /me devolve 401 (guard evita loop de retry).
+let _refreshAttempted = false;
+async function tryRefreshSession() {
+  if (_refreshAttempted) return false;
+  _refreshAttempted = true;
+  try {
+    const r = await fetch('/api/auth?action=refresh', { method: 'POST', credentials: 'include' });
+    if (!r.ok) return false;
+    const j = await r.json().catch(() => null);
+    return j?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadUser() {
   if (!isProductionMode()) {
     SITE.user = null;
@@ -310,7 +328,13 @@ async function loadUser() {
     return;
   }
   try {
-    const r = await fetch('/api/auth?action=me', { credentials: 'include' });
+    let r = await fetch('/api/auth?action=me', { credentials: 'include' });
+    if (r.status === 401) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        r = await fetch('/api/auth?action=me', { credentials: 'include' });
+      }
+    }
     if (r.status === 401) {
       SITE.user = null;
       SITE.rentals = [];
