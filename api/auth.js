@@ -1274,11 +1274,17 @@ async function handleMe(req, res, authUser) {
         eq(rentals.userId, user.id), eq(rentals.status, 'ACTIVE'),
         gt(rentals.expiresAt, new Date().toISOString())
       ));
-    rentalsOut = rows.map((r) => ({
-      trackKey: (r.trackId && r.trackNumber != null && r.albumId)
-        ? `${r.albumId}:${r.trackNumber}` : null,
-      albumId: r.albumId, expiresAt: r.expiresAt,
-    })).filter((r) => r.trackKey || r.albumId);
+    rentalsOut = rows.map((r) => {
+      if (r.trackId && r.trackNumber != null && r.albumId) {
+        return { trackKey: `${r.albumId}:${r.trackNumber}`, albumId: r.albumId, expiresAt: r.expiresAt };
+      }
+      if (r.albumId) {
+        // Aluguel de álbum: o site reconhece pela chave "album:<albumId>"
+        // (site.js renderDiscography: r.trackKey === `album:${albumId}`).
+        return { trackKey: `album:${r.albumId}`, albumId: r.albumId, expiresAt: r.expiresAt };
+      }
+      return null;
+    }).filter(Boolean);
   } catch {}
 
   return sendJson(res, 200, {
