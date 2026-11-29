@@ -42,7 +42,7 @@ import {
   isProductionMode,
   luhnCheck,
   AUDIO_EXTS
-} from '../js/utils.js';
+} from '../public/js/utils.js';
 
 // ═════════════════════════════════════════════════════════════
 // esc
