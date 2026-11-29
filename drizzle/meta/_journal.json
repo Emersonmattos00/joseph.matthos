@@ -59,6 +59,13 @@
       "when": 1795228800000,
       "tag": "0007_payment_linkage_and_webhook_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795956000000,
+      "tag": "0008_session_columns",
+      "breakpoints": true
     }
   ]
 }
