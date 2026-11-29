@@ -455,7 +455,7 @@ async function handleUploadSign(req, res, session) {
   try {
     await db.insert(uploadIntents).values({
       id: intentionId, adminUser: session.user, kind, path: quarantinePath,
-      contentType: validation.mime, expectedSize: sizeBytes, expiresAt,
+      contentType: validation.mime, sizeLimit: sizeBytes, expiresAt,
       consumedAt: null, createdAt: new Date().toISOString()
     });
   } catch (err) {
@@ -512,7 +512,7 @@ async function handleUploadConfirm(req, res, session) {
         ))
         .returning({
           id: uploadIntents.id, path: uploadIntents.path, kind: uploadIntents.kind,
-          contentType: uploadIntents.contentType, expectedSize: uploadIntents.expectedSize
+          contentType: uploadIntents.contentType, sizeLimit: uploadIntents.sizeLimit
         });
 
       if (consumed.length !== 1) { const err = new Error('UPLOAD_INTENT_ALREADY_CONSUMED'); err.code = 'UPLOAD_INTENT_ALREADY_CONSUMED'; throw err; }
@@ -544,7 +544,7 @@ async function handleUploadConfirm(req, res, session) {
 
   try {
     await promoteFromQuarantine(path, kind, {
-      expectedSize: intentSnapshot.expectedSize ? Number(intentSnapshot.expectedSize) : undefined,
+      expectedSize: intentSnapshot.sizeLimit ? Number(intentSnapshot.sizeLimit) : undefined,
       expectedMime: intentSnapshot.contentType || undefined,
       definitiveKey
     });
@@ -572,7 +572,7 @@ async function handleReconcileUploads(req, res, session) {
   try {
     intents = await db.select({
       id: uploadIntents.id, kind: uploadIntents.kind, path: uploadIntents.path,
-      contentType: uploadIntents.contentType, expectedSize: uploadIntents.expectedSize,
+      contentType: uploadIntents.contentType, sizeLimit: uploadIntents.sizeLimit,
       consumedAt: uploadIntents.consumedAt
     }).from(uploadIntents)
       .where(and(
@@ -623,7 +623,7 @@ async function handleReconcileUploads(req, res, session) {
 
     try {
       await promoteFromQuarantine(it.path, it.kind, {
-        expectedSize: it.expectedSize ? Number(it.expectedSize) : undefined,
+        expectedSize: it.sizeLimit ? Number(it.sizeLimit) : undefined,
         expectedMime: it.contentType || undefined,
         definitiveKey: currentPath
       });
@@ -1824,4 +1824,4 @@ function isUuid(s) {
 
 function addDaysIso(days) {
   return new Date(Date.now() + days * 86400000).toISOString();
-                      }
+                               }
