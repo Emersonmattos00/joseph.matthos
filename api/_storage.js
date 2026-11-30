@@ -289,7 +289,6 @@ function inferKindFromKey(key) {
     throw err;
   }
 
-  const config = getStorageConfig();
   const first = k.split('/')[0];
 
   // Compatibilidade com objetos legados já armazenados no bucket privado.
@@ -300,9 +299,16 @@ function inferKindFromKey(key) {
   // aceitar como audio-preview também, além do prefixo configurado.
   if (first === 'previews') return 'audio-preview';
 
-  for (const [kind, prefix] of Object.entries(config.prefixes)) {
-    if (first === prefix) return kind;
-  }
+  // PC-01: prefixos lidos direto das envs — inferKind NÃO pode depender de
+  // getStorageConfig (que lança com envs quebradas e transformava erro de
+  // configuração em "Caminho inválido." em download/stream/test-path).
+  const pPreview = normalizePrefix(process.env.R2_PREFIX_PREVIEW, 'preview');
+  const pFull = normalizePrefix(process.env.R2_PREFIX_AUDIO, 'audio');
+  const pImage = normalizePrefix(process.env.R2_PREFIX_IMAGE, 'images');
+  if (first === pPreview) return 'audio-preview';
+  if (first === pFull) return 'audio-full';
+  if (first === pImage) return 'image';
+
   const err = new Error('Prefixo de objeto não reconhecido.');
   err.code = 'INVALID_KEY_PREFIX';
   throw err;
@@ -762,13 +768,70 @@ async function purgeOldQuarantine(olderThanHours = QUARANTINE_TTL_HOURS_DEFAULT)
 }
 
 // ─────────────────────────────────────────────────────────────
+// CDN público efetivo (PC-01) — prévias e fallback de playback.
+// Env R2_PUBLIC_BASE_URL (https, sem path/porta) tem prioridade; sem env
+// válida, usa o CDN público padrão do projeto. NÃO usa getStorageConfig
+// (que lança com envs quebradas — prévia/playback não podem depender disso).
+// ─────────────────────────────────────────────────────────────
+const PUBLIC_CDN_FALLBACK = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
+
+function getPublicBaseUrl() {
+  const base = String(process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\/[^/]+$/.test(base)) return base;
+  return PUBLIC_CDN_FALLBACK;
+}
+
+function publicObjectUrl(key) {
+  return `${getPublicBaseUrl()}/${String(key).split('/').map(encodeURIComponent).join('/')}`;
+}
+
+// true = acessível no CDN público; false = confirmado ausente (403/404/410);
+// null = inconclusivo (erro de rede/status inesperado).
+async function probePublicObject(key) {
+  try {
+    const r = await fetch(publicObjectUrl(key), { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(8000) });
+    if (r.ok) return true;
+    if ([403, 404, 410].includes(r.status)) return false;
+    return null;
+  } catch { return null; }
+}
+
+// PC-01: entrega de áudio completo. A assinatura S3 é LOCAL — "funciona" mesmo
+// com credenciais quebradas e devolve URL para endpoint morto. Por isso a URL
+// assinada é validada com GET de 1 byte (Range); HEAD não serve (presigned é
+// por método). Se o destino não responder 2xx, cai no CDN público quando o
+// objeto estiver acessível lá. Retorna { url, via } ou { error }.
+async function getFullDeliveryUrl(objectKey) {
+  let signedUrl = null;
+  try {
+    const u = await getPlaybackUrl(objectKey); // valida chave + quarentena + kind
+    if (typeof u === 'string' && u.startsWith('https://')) signedUrl = u;
+  } catch { signedUrl = null; }
+
+  if (signedUrl) {
+    try {
+      const r = await fetch(signedUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
+      try { await r.body?.cancel(); } catch {}
+      if (r.ok || r.status === 206) return { url: signedUrl, via: 'signed' };
+    } catch {}
+    console.error('[storage] URL assinada não respondeu 2xx — credenciais/bucket S3 provavelmente quebrados.');
+  }
+
+  const probed = await probePublicObject(objectKey);
+  if (probed === true) {
+    console.warn('[storage] áudio completo servido por CDN público — corrija as envs de R2 (a URL fica exposta).');
+    return { url: publicObjectUrl(objectKey), via: 'public-cdn' };
+  }
+  return { error: 'Falha ao gerar link — verifique as envs de R2 (conta/chaves/bucket).' };
+}
+
+// ─────────────────────────────────────────────────────────────
 // Configuração pública (para o frontend)
 // ─────────────────────────────────────────────────────────────
 function getPublicR2Config() {
-  const c = getStorageConfig();
   return { // B-05: só o que o frontend consome (sem accountId/buckets/s3Host)
     ok: true,
-    publicBaseUrl: c.publicBaseUrl,
+    publicBaseUrl: getPublicBaseUrl(), // PC-01: sem getStorageConfig — não lança com envs quebradas
     allowedMedia: Object.fromEntries(
       Object.entries(ALLOWED_MEDIA).map(([k, v]) => [k, {
         exts: [...v.exts],
@@ -792,6 +855,7 @@ module.exports = {
   getPrefixForKind, inferKindFromKey, resolveBucket,
   validateObjectKey, validateFilename, validateExtForKind,
   validateMimeForKind, validateMimeExtConsistency, getPublicR2Config,
+  getPublicBaseUrl, publicObjectUrl, probePublicObject, getFullDeliveryUrl,
   ALLOWED_MEDIA, EXT_TO_MIMES, DIRECT_UPLOAD_KINDS,
   promoteFromQuarantine, buildQuarantinePath, isQuarantinePath,
   deleteObject, purgeOldQuarantine,
