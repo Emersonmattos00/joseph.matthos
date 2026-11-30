@@ -1287,6 +1287,32 @@ function normalizeAdminPathInput(value) {
   return p.trim();
 }
 
+// SP-02: validação estática de caminho manual — NÃO depende de envs nem de inferKindFromKey,
+// para que erros de formato tenham mensagens precisas mesmo com Storage mal configurado.
+function staticValidateManualKey(p, isPreview) {
+  if (p.includes('..') || p.includes('//') || p.includes('\\') || p.startsWith('/')) {
+    return { ok: false, error: 'Caminho inválido (não use .., // ou \\). Cole a URL https://…r2.dev/… ou a chave do objeto.' };
+  }
+  const segs = p.split('/');
+  if (segs.some(s => !s || s === '.')) return { ok: false, error: 'Caminho com segmentos vazios.' };
+  if (segs.some(s => /[\x00-\x1F\x7F]/.test(s))) return { ok: false, error: 'Caminho contém caracteres de controle.' };
+  if (!/\.(mp3|m4a|ogg|wav)$/i.test(p)) {
+    return { ok: false, error: 'O arquivo deve terminar em .mp3, .m4a, .ogg ou .wav — confira o final do caminho.' };
+  }
+  if (isPreview) {
+    if (segs[0] !== 'previews' && segs[0] !== 'preview') {
+      return { ok: false, error: `Prévia deve começar com previews/ — recebi "${segs[0]}/". Cole a URL https://…r2.dev/previews/<arquivo>.mp3 ou a chave previews/<arquivo>.mp3.` };
+    }
+    if (segs.length !== 2) return { ok: false, error: 'Prévia deve ter o formato previews/<arquivo>.mp3.' };
+  } else {
+    if (segs[0] !== 'premium') {
+      return { ok: false, error: `Áudio completo deve começar com premium/ — recebi "${segs[0]}/". Cole a URL https://…r2.dev/premium/<álbum>/<arquivo>.mp3 ou a chave premium/<álbum>/<arquivo>.mp3.` };
+    }
+    if (segs.length !== 3) return { ok: false, error: 'Áudio completo deve ter o formato premium/<álbum>/<arquivo>.mp3.' };
+  }
+  return { ok: true };
+}
+
 async function handleUpdateTrack(req, res, session) {
   const trackId = String(req.query.id || '');
   if (!isUuid(trackId)) return sendJson(res, 400, { ok: false, error: 'ID inválido.' });
@@ -1330,17 +1356,22 @@ async function handleUpdateTrack(req, res, session) {
   if (fullP !== undefined) {
     const p = normalizeAdminPathInput(fullP);
     if (!p) return sendJson(res, 400, { ok: false, error: 'fullPath vazio ou URL inválida.' });
-    let kind;
-    try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'fullPath com formato inválido.' }); }
-    if (kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full (premium/<álbum>/<faixa>.mp3).' });
     if (body.manual === true) {
-      // Caminho manual (botão ✎): só grava se o objeto REALMENTE existir no bucket
-      if (p.includes('..') || p.includes('//') || p.startsWith('/')) return sendJson(res, 400, { ok: false, error: 'fullPath inválido.' });
+      // Caminho manual (botão ✎): validação estática própria (independente de envs/inferKind)
+      // + HeadObject no bucket — só grava se o objeto REALMENTE existir.
+      const chk = staticValidateManualKey(p, false);
+      if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
       let exists;
-      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage (verifique as envs de R2).' }); }
+      try { exists = await getObjectMetadata(p); } catch (e) {
+        console.error('[track.paths.manual] HeadObject falhou:', e?.message || e);
+        return sendJson(res, 502, { ok: false, error: 'Falha ao consultar o Storage — verifique as envs de R2 (conta/chaves/bucket).' });
+      }
       if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
       audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
     } else {
+      let kind;
+      try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'fullPath com formato inválido.' }); }
+      if (kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full (premium/<álbum>/<faixa>.mp3).' });
       const allowed = await assertPathFromConsumedIntent(p, session.user);
       if (!allowed) return sendJson(res, 400, { ok: false, error: 'fullPath não corresponde a um upload confirmado. Use upload-confirm.' });
       let exists;
@@ -1353,17 +1384,22 @@ async function handleUpdateTrack(req, res, session) {
   if (previewP !== undefined) {
     const p = normalizeAdminPathInput(previewP);
     if (!p) return sendJson(res, 400, { ok: false, error: 'previewPath vazio ou URL inválida.' });
-    let kind;
-    try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'previewPath com formato inválido.' }); }
-    if (kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview (previews/<faixa>.mp3).' });
     if (body.manual === true) {
-      // Caminho manual (botão ✎): só grava se o objeto REALMENTE existir no bucket
-      if (p.includes('..') || p.includes('//') || p.startsWith('/')) return sendJson(res, 400, { ok: false, error: 'previewPath inválido.' });
+      // Caminho manual (botão ✎): validação estática própria (independente de envs/inferKind)
+      // + HeadObject no bucket — só grava se o objeto REALMENTE existir.
+      const chk = staticValidateManualKey(p, true);
+      if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
       let exists;
-      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage (verifique as envs de R2).' }); }
+      try { exists = await getObjectMetadata(p); } catch (e) {
+        console.error('[track.paths.manual] HeadObject falhou:', e?.message || e);
+        return sendJson(res, 502, { ok: false, error: 'Falha ao consultar o Storage — verifique as envs de R2 (conta/chaves/bucket).' });
+      }
       if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
       audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
     } else {
+      let kind;
+      try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'previewPath com formato inválido.' }); }
+      if (kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview (previews/<faixa>.mp3).' });
       const allowed = await assertPathFromConsumedIntent(p, session.user);
       if (!allowed) return sendJson(res, 400, { ok: false, error: 'previewPath não corresponde a um upload confirmado. Use upload-confirm.' });
       let exists;
