@@ -88,7 +88,7 @@ function setCorsHeaders(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
 }
 
-module.exports = async (req, res) => {
+const __apiHandler = async (req, res) => {
   setCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
@@ -229,3 +229,8 @@ module.exports = async (req, res) => {
     }
   }
 };
+
+// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
+// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
+const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
+module.exports = async (req, res) => __runWithGuard('stream', req, res, () => __apiHandler(req, res));
