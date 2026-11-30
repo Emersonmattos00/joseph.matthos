@@ -1769,7 +1769,7 @@ async function handleWebhook(req, res) {
 // ROTEADOR PRINCIPAL
 // ─────────────────────────────────────────────────────────────
 
-module.exports = async (req, res) => {
+const __apiHandler = async (req, res) => {
   const allowedOrigin = APP_URL();
 
   if (allowedOrigin) {
@@ -1874,3 +1874,8 @@ module.exports = async (req, res) => {
     });
   }
 };
+
+// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
+// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
+const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
+module.exports = async (req, res) => __runWithGuard('payments', req, res, () => __apiHandler(req, res));
