@@ -1313,6 +1313,37 @@ function staticValidateManualKey(p, isPreview) {
   return { ok: true };
 }
 
+// SP-02b: checa existência pelo domínio público (R2_PUBLIC_BASE_URL, ex.: r2.dev) — NÃO usa credenciais S3.
+// true = acessível publicamente (objeto existe); false = confirmado ausente no público (decisivo só p/ prévia);
+// null = inconclusivo (env ausente, erro de rede, status inesperado) → cai para o HeadObject S3.
+async function checkObjectViaPublicUrl(p, isPreview) {
+  const base = String(process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^/]+$/i.test(base)) return null;
+  const url = base + '/' + p.split('/').map(s => encodeURIComponent(s)).join('/');
+  try {
+    const r = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(8000) });
+    if (r.ok) return true;
+    if (isPreview && [403, 404, 410].includes(r.status)) return false;
+    return null;
+  } catch { return null; }
+}
+
+// SP-02b: verificação de objeto para o modo manual — CDN público primeiro, S3 como fallback.
+async function verifyManualObject(p, isPreview) {
+  const viaCdn = await checkObjectViaPublicUrl(p, isPreview);
+  if (viaCdn === true) return { ok: true, via: 'public-cdn' };
+  if (viaCdn === false) {
+    return { ok: false, error: `"${p}" não está acessível no domínio público (R2_PUBLIC_BASE_URL retornou 404) — a prévia precisa estar publicada no bucket público. Confira pasta/nome/sufixo.` };
+  }
+  let exists;
+  try { exists = await getObjectMetadata(p); } catch (e) {
+    console.error('[track.paths.manual] HeadObject falhou:', e?.message || e);
+    return { ok: false, status: 502, error: 'Falha ao consultar o Storage — verifique as envs de R2 (conta/chaves/bucket).' };
+  }
+  if (!exists) return { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` };
+  return { ok: true, via: 's3-head' };
+}
+
 async function handleUpdateTrack(req, res, session) {
   const trackId = String(req.query.id || '');
   if (!isUuid(trackId)) return sendJson(res, 400, { ok: false, error: 'ID inválido.' });
@@ -1357,17 +1388,12 @@ async function handleUpdateTrack(req, res, session) {
     const p = normalizeAdminPathInput(fullP);
     if (!p) return sendJson(res, 400, { ok: false, error: 'fullPath vazio ou URL inválida.' });
     if (body.manual === true) {
-      // Caminho manual (botão ✎): validação estática própria (independente de envs/inferKind)
-      // + HeadObject no bucket — só grava se o objeto REALMENTE existir.
+      // Caminho manual (botão ✎): validação estática + existência (CDN público primeiro, S3 depois)
       const chk = staticValidateManualKey(p, false);
       if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
-      let exists;
-      try { exists = await getObjectMetadata(p); } catch (e) {
-        console.error('[track.paths.manual] HeadObject falhou:', e?.message || e);
-        return sendJson(res, 502, { ok: false, error: 'Falha ao consultar o Storage — verifique as envs de R2 (conta/chaves/bucket).' });
-      }
-      if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
-      audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
+      const v = await verifyManualObject(p, false);
+      if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
+      audit('track.paths.manual', { actor: session.user, target: trackId, key: p, via: v.via }).catch(() => {});
     } else {
       let kind;
       try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'fullPath com formato inválido.' }); }
@@ -1385,17 +1411,12 @@ async function handleUpdateTrack(req, res, session) {
     const p = normalizeAdminPathInput(previewP);
     if (!p) return sendJson(res, 400, { ok: false, error: 'previewPath vazio ou URL inválida.' });
     if (body.manual === true) {
-      // Caminho manual (botão ✎): validação estática própria (independente de envs/inferKind)
-      // + HeadObject no bucket — só grava se o objeto REALMENTE existir.
+      // Caminho manual (botão ✎): validação estática + existência (CDN público primeiro, S3 depois)
       const chk = staticValidateManualKey(p, true);
       if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
-      let exists;
-      try { exists = await getObjectMetadata(p); } catch (e) {
-        console.error('[track.paths.manual] HeadObject falhou:', e?.message || e);
-        return sendJson(res, 502, { ok: false, error: 'Falha ao consultar o Storage — verifique as envs de R2 (conta/chaves/bucket).' });
-      }
-      if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
-      audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
+      const v = await verifyManualObject(p, true);
+      if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
+      audit('track.paths.manual', { actor: session.user, target: trackId, key: p, via: v.via }).catch(() => {});
     } else {
       let kind;
       try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'previewPath com formato inválido.' }); }
