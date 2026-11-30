@@ -188,14 +188,14 @@ body.player-page [role="slider"]:focus-visible {
   align-items: center;
   justify-content: center;
   min-height: 0;
-  padding: 0 1.5rem;
-  margin-bottom: 1.5rem; /* Separa a capa do título */
+  padding: 0 1rem; /* SP-01: capa grande estilo Spotify (margem lateral curta) */
+  margin-bottom: 0.75rem; /* Separa a capa do título */
 }
 
 .player-cover-wrap {
   width: 100%;
-  max-width: min(380px, 80vw);
-  max-height: 60dvh; /* Impede que a capa ocupe a tela toda no mobile */
+  max-width: min(100%, 58dvh); /* SP-01: quase largura total, limitada pela altura p/ caber os controles */
+  max-height: 58dvh;
   aspect-ratio: 1 / 1;
   border-radius: 12px;
   overflow: hidden;
@@ -1215,7 +1215,8 @@ body.player-page [role="slider"]:focus-visible {
 
 @media (min-width: 768px) {
   .player-cover-wrap {
-    max-width: 420px;
+    max-width: min(480px, 62dvh);
+    max-height: 62dvh;
   }
   .mini-player {
     height: calc(72px + var(--safe-bottom));
@@ -1247,8 +1248,8 @@ body.player-page [role="slider"]:focus-visible {
     padding: 0;
   }
   .player-cover-wrap {
-    max-width: 480px;
-    max-height: 60dvh;
+    max-width: 560px;
+    max-height: 62dvh;
   }
 }
 
@@ -1260,8 +1261,8 @@ body.player-page [role="slider"]:focus-visible {
   }
 
   .player-cover-wrap {
-    max-width: min(240px, 60vw);
-    max-height: 35dvh;
+    max-width: min(100%, 40dvh); /* SP-01: continua grande, mas reserva espaço p/ controles */
+    max-height: 40dvh;
   }
 
   .player-track-info-center {
@@ -1354,4 +1355,4 @@ body.player-page [role="slider"]:focus-visible {
 .music-item-play-area:focus-visible {
   outline: 2px solid var(--green);
   border-radius: 6px;
-}
+   }
