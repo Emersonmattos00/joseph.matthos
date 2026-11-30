@@ -1274,6 +1274,19 @@ async function assertPathFromConsumedIntent(path, adminUser) {
   return Boolean(row);
 }
 
+// SP-02: aceita chave do objeto OU URL completa (https://host/premium/…/x.mp3) e devolve só a chave
+function normalizeAdminPathInput(value) {
+  let p = String(value ?? '').trim();
+  if (!p) return '';
+  if (/^https?:\/\//i.test(p)) {
+    let u;
+    try { u = new URL(p); } catch { return ''; }
+    try { p = decodeURIComponent(u.pathname.replace(/^\/+/, '')); } catch { p = u.pathname.replace(/^\/+/, ''); }
+    p = p.replace(/[?#].*$/, '');
+  }
+  return p.trim();
+}
+
 async function handleUpdateTrack(req, res, session) {
   const trackId = String(req.query.id || '');
   if (!isUuid(trackId)) return sendJson(res, 400, { ok: false, error: 'ID inválido.' });
@@ -1315,30 +1328,48 @@ async function handleUpdateTrack(req, res, session) {
   const previewP = body.previewPath !== undefined ? body.previewPath : body.preview_path;
 
   if (fullP !== undefined) {
-    const p = String(fullP).trim();
-    if (!p) return sendJson(res, 400, { ok: false, error: 'fullPath vazio.' });
+    const p = normalizeAdminPathInput(fullP);
+    if (!p) return sendJson(res, 400, { ok: false, error: 'fullPath vazio ou URL inválida.' });
     let kind;
     try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'fullPath com formato inválido.' }); }
-    if (kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full.' });
-    const allowed = await assertPathFromConsumedIntent(p, session.user);
-    if (!allowed) return sendJson(res, 400, { ok: false, error: 'fullPath não corresponde a um upload confirmado. Use upload-confirm.' });
-    let exists;
-    try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
-    if (!exists) return sendJson(res, 400, { ok: false, error: 'fullPath não existe no Storage.' });
+    if (kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full (premium/<álbum>/<faixa>.mp3).' });
+    if (body.manual === true) {
+      // Caminho manual (botão ✎): só grava se o objeto REALMENTE existir no bucket
+      if (p.includes('..') || p.includes('//') || p.startsWith('/')) return sendJson(res, 400, { ok: false, error: 'fullPath inválido.' });
+      let exists;
+      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage (verifique as envs de R2).' }); }
+      if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
+      audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
+    } else {
+      const allowed = await assertPathFromConsumedIntent(p, session.user);
+      if (!allowed) return sendJson(res, 400, { ok: false, error: 'fullPath não corresponde a um upload confirmado. Use upload-confirm.' });
+      let exists;
+      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
+      if (!exists) return sendJson(res, 400, { ok: false, error: 'fullPath não existe no Storage.' });
+    }
     patch.fullPath = p; patch.streamKey = p;
   }
 
   if (previewP !== undefined) {
-    const p = String(previewP).trim();
-    if (!p) return sendJson(res, 400, { ok: false, error: 'previewPath vazio.' });
+    const p = normalizeAdminPathInput(previewP);
+    if (!p) return sendJson(res, 400, { ok: false, error: 'previewPath vazio ou URL inválida.' });
     let kind;
     try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'previewPath com formato inválido.' }); }
-    if (kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview.' });
-    const allowed = await assertPathFromConsumedIntent(p, session.user);
-    if (!allowed) return sendJson(res, 400, { ok: false, error: 'previewPath não corresponde a um upload confirmado. Use upload-confirm.' });
-    let exists;
-    try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
-    if (!exists) return sendJson(res, 400, { ok: false, error: 'previewPath não existe no Storage.' });
+    if (kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview (previews/<faixa>.mp3).' });
+    if (body.manual === true) {
+      // Caminho manual (botão ✎): só grava se o objeto REALMENTE existir no bucket
+      if (p.includes('..') || p.includes('//') || p.startsWith('/')) return sendJson(res, 400, { ok: false, error: 'previewPath inválido.' });
+      let exists;
+      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage (verifique as envs de R2).' }); }
+      if (!exists) return sendJson(res, 400, { ok: false, error: `"${p}" não existe no bucket — confira pasta/nome/sufixo.` });
+      audit('track.paths.manual', { actor: session.user, target: trackId, key: p }).catch(() => {});
+    } else {
+      const allowed = await assertPathFromConsumedIntent(p, session.user);
+      if (!allowed) return sendJson(res, 400, { ok: false, error: 'previewPath não corresponde a um upload confirmado. Use upload-confirm.' });
+      let exists;
+      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
+      if (!exists) return sendJson(res, 400, { ok: false, error: 'previewPath não existe no Storage.' });
+    }
     patch.previewPath = p; patch.previewKey = p;
   }
 
