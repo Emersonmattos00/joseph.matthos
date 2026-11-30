@@ -1076,6 +1076,7 @@ function openTrackModal(albumId, track) {
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
         <button class="btn btn-outline btn-sm" data-upload-preview type="button">⬆ Enviar</button>
         <button class="btn btn-ghost btn-sm" data-test-preview type="button" ${t.previewPath ? '' : 'disabled'}>▶ Testar</button>
+        <button class="btn btn-ghost btn-sm" data-set-path-preview type="button" title="Apontar para um objeto que já existe no R2">✎ Caminho</button>
       </div>
       <input type="file" id="trackPreviewInput" accept="audio/*" hidden>
     </div>
@@ -1085,6 +1086,7 @@ function openTrackModal(albumId, track) {
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
         <button class="btn btn-outline btn-sm" data-upload-full type="button">⬆ Enviar</button>
         <button class="btn btn-ghost btn-sm" data-test-full type="button" ${t.fullPath ? '' : 'disabled'}>▶ Testar</button>
+        <button class="btn btn-ghost btn-sm" data-set-path-full type="button" title="Apontar para um objeto que já existe no R2">✎ Caminho</button>
       </div>
       <input type="file" id="trackFullInput" accept="audio/*" hidden>
     </div>
@@ -1112,6 +1114,8 @@ function openTrackModal(albumId, track) {
 
   bindTrackUpload({ buttonSel: '[data-upload-preview]', inputId: 'trackPreviewInput', statusSel: '[data-preview-status]', testSel: '[data-test-preview]', kind: 'audio-preview', uploadFn: uploadAudioPreview, field: 'previewPath', albumId, track: t });
   bindTrackUpload({ buttonSel: '[data-upload-full]',    inputId: 'trackFullInput',    statusSel: '[data-full-status]',    testSel: '[data-test-full]',    kind: 'audio-full',    uploadFn: uploadAudioFull,    field: 'fullPath',    albumId, track: t });
+  bindTrackPathSet({ buttonSel: '[data-set-path-preview]', field: 'previewPath', albumId, track: t });
+  bindTrackPathSet({ buttonSel: '[data-set-path-full]',    field: 'fullPath',    albumId, track: t });
 
   const trackSaveBtn = document.getElementById('trackSave');
   trackSaveBtn?.addEventListener('click', async () => {
@@ -1269,6 +1273,49 @@ function bindTrackUpload({ buttonSel, inputId, statusSel, testSel, kind, uploadF
       button.disabled = false;
       button.textContent = original;
       input.value = '';
+    }
+  });
+}
+
+// SP-02: apontar a faixa para um objeto que JÁ EXISTE no R2 (colar URL ou chave).
+// O servidor extrai a chave da URL, valida o formato e confirma o objeto (HeadObject) antes de gravar.
+function bindTrackPathSet({ buttonSel, field, albumId, track }) {
+  const button = document.querySelector(buttonSel);
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    const current = field === 'previewPath'
+      ? (track.previewPath || track.preview_path || '')
+      : (track.fullPath || track.full_path || '');
+    const isPreview = field === 'previewPath';
+    const example = isPreview ? 'previews/ser-nao-ser.mp3' : 'premium/mentalidadedeourov1/ser-nao-ser.mp3';
+    const input = window.prompt(
+      `Cole a URL completa do áudio (https://pub-…r2.dev/${example}) ou só a chave do objeto:`,
+      current || ''
+    );
+    if (input === null) return;
+    const val = String(input).trim();
+    if (!val) return toast('Nada inserido.', '⚠');
+    button.disabled = true;
+    const original = button.textContent;
+    button.textContent = '…';
+    try {
+      await apiFetch('track', { method: 'PATCH', query: { id: track.id }, body: { [field]: val, manual: true } });
+      let key = val;
+      if (/^https?:\/\//i.test(val)) {
+        try { key = decodeURIComponent(new URL(val).pathname.replace(/^\/+/, '')); } catch {}
+      }
+      track[field] = key;
+      const statusEl = button.closest('.admin-card')?.querySelector(isPreview ? '[data-preview-status]' : '[data-full-status]');
+      if (statusEl) statusEl.innerHTML = `<span class="audio-chip">✓ ${esc(key)}</span>`;
+      const testBtn = button.parentElement.querySelector(isPreview ? '[data-test-preview]' : '[data-test-full]');
+      if (testBtn) testBtn.disabled = false;
+      toast('Caminho salvo — objeto confirmado no bucket.', '✓');
+      if (albumId) { await loadTracksForAlbum(albumId); repaint(); }
+    } catch (err) {
+      toast(err?.message || 'Falha ao salvar caminho.', '⚠');
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
     }
   });
 }
