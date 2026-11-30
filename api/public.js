@@ -475,7 +475,7 @@ async function getTracksPublic(albumIds) {
 
 /* ─── Handler ────────────────────────────────────────────── */
 
-module.exports = async (req, res) => {
+const __apiHandler = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -656,3 +656,8 @@ module.exports = async (req, res) => {
     return sendJson(res, 500, { ok: false, error: 'CATALOG_UNAVAILABLE' });
   }
 };
+
+// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
+// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
+const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
+module.exports = async (req, res) => __runWithGuard('public', req, res, () => __apiHandler(req, res));
