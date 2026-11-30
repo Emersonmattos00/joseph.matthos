@@ -296,6 +296,10 @@ function inferKindFromKey(key) {
   // A chave permanece intacta (premium/...) e o tipo resolve para audio-full.
   if (first === 'premium') return 'audio-full';
 
+  // SP-02: o bucket real usa previews/ (plural) para as prévias públicas —
+  // aceitar como audio-preview também, além do prefixo configurado.
+  if (first === 'previews') return 'audio-preview';
+
   for (const [kind, prefix] of Object.entries(config.prefixes)) {
     if (first === prefix) return kind;
   }
