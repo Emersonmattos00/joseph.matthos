@@ -44,20 +44,19 @@ const { db } = require('./_db');
 const { tracks, rentals, subscriptions } = require('../src/schema.js');
 const { getAuthUser, clientIp, ALLOWED_ORIGINS } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
-const { getPlaybackUrl } = require('./_storage');
+const {
+  getPublicBaseUrl, getFullDeliveryUrl
+} = require('./_storage');
 
-// CDN pública de prévias (S4 revisado — UP-03): env primeiro; sem env,
-// cai no CDN público do bucket (comportamento original) para o player
-// voltar a funcionar em deploys sem R2_PUBLIC_BASE_URL. O identificador
-// é público por natureza (o navegador recebe o 302 em toda reprodução);
-// o warn mantém a ausência da env visível nos logs.
-const CDN_FALLBACK = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
-const CDN_BASE =
-  String(process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '') ||
-  CDN_FALLBACK;
-if (CDN_BASE === CDN_FALLBACK) {
+// CDN pública de prévias (S4 revisado — UP-03; PC-01): getPublicBaseUrl
+// prioriza R2_PUBLIC_BASE_URL (https) e cai no CDN público padrão sem
+// lançar erro — prévia/playback não podem depender de envs quebradas.
+// O identificador é público por natureza (o navegador recebe o 302 em
+// toda reprodução); o warn mantém a ausência da env visível nos logs.
+const CDN_BASE = getPublicBaseUrl();
+if (!/^https:\/\/[^/]+$/.test(String(process.env.R2_PUBLIC_BASE_URL || '').trim())) {
   console.warn(
-    '[stream] R2_PUBLIC_BASE_URL ausente — prévias servidas pelo CDN público padrão (defina a env para apontar outro destino).'
+    '[stream] R2_PUBLIC_BASE_URL ausente/inválida — prévias e fallback servidas pelo CDN público padrão (defina a env para apontar outro destino).'
   );
 }
 
@@ -205,11 +204,11 @@ module.exports = async (req, res) => {
       const objectKey = track.streamKey || track.fullPath; // S3: fallback antigo
       if (!objectKey) return sendError(res, 404, 'FULL_AUDIO_NOT_AVAILABLE');
 
-      const signedUrl = await getPlaybackUrl(objectKey);
-      if (typeof signedUrl !== 'string' || !signedUrl.startsWith('https://')) {
-        throw new Error('URL assinada inválida.');
-      }
-      return sendRedirect(res, signedUrl);
+      // PC-01: valida a URL assinada (GET 1 byte) e cai no CDN público
+      // quando credenciais/bucket S3 estiverem quebrados.
+      const d = await getFullDeliveryUrl(objectKey);
+      if (d.error) throw new Error(d.error);
+      return sendRedirect(res, d.url);
     }
 
     // Prévia → CDN pública (S4: env primeiro, fallback no CDN do bucket)
