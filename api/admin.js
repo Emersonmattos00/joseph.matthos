@@ -32,7 +32,8 @@ const {
   uploadObject, createSignedUploadUrl, createSignedDownloadUrl,
   getPublicUrl, getObjectMetadata, buildPathForKind,
   inferKindFromKey, getPrefixForKind, getPublicR2Config, ALLOWED_MEDIA,
-  promoteFromQuarantine, isQuarantinePath, deleteObject, buildDefinitivePath
+  promoteFromQuarantine, isQuarantinePath, deleteObject, buildDefinitivePath,
+  getFullDeliveryUrl
 } = require('./_storage');
 
 // ─────────────────────────────────────────────────────────────
@@ -1654,14 +1655,13 @@ async function handleDownloadUrl(req, res, session) {
     if (kind !== 'audio-full') return sendJson(res, 403, { ok: false, error: 'Caminho não é áudio completo.' });
   } catch { return sendJson(res, 400, { ok: false, error: 'Caminho inválido.' }); }
 
-  try {
-    const filename = `${sanitizeFilename(track.title)}.mp3`;
-    const { url } = await createSignedDownloadUrl(objectKey, DOWNLOAD_TTL_SEC, filename);
-    try { await audit('download.single', { actor: session.user, target: trackId }); } catch {}
-    return sendJson(res, 200, { ok: true, url, filename });
-  } catch {
-    return sendJson(res, 502, { ok: false, error: 'Falha ao gerar link.' });
-  }
+  const filename = `${sanitizeFilename(track.title)}.mp3`;
+  // PC-01: valida a URL assinada (GET 1 byte) e cai no CDN público quando
+  // credenciais/bucket S3 estiverem quebrados — TESTAR/download não param.
+  const d = await getFullDeliveryUrl(objectKey);
+  if (d.error) return sendJson(res, 502, { ok: false, error: d.error });
+  try { await audit('download.single' + (d.via === 'public-cdn' ? '.cdn-fallback' : ''), { actor: session.user, target: trackId }); } catch {}
+  return sendJson(res, 200, { ok: true, url: d.url, filename, via: d.via });
 }
 
 async function handleDownloadAlbum(req, res, session) {
@@ -1689,8 +1689,9 @@ async function handleDownloadAlbum(req, res, session) {
       }
       try {
         const filename = `${sanitizeFilename(t.title)}.mp3`;
-        const { url } = await createSignedDownloadUrl(objectKey, DOWNLOAD_TTL_SEC, filename);
-        results.push({ id: t.id, title: t.title, url, filename });
+        const d = await getFullDeliveryUrl(objectKey); // PC-01: assinada validada ou CDN público
+        if (d.error) results.push({ id: t.id, title: t.title, url: null, filename: null, error: 'Falha ao gerar link' });
+        else results.push({ id: t.id, title: t.title, url: d.url, filename });
       } catch {
         results.push({ id: t.id, title: t.title, url: null, filename: null, error: 'Falha ao gerar link' });
       }
