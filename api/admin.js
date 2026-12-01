@@ -1078,7 +1078,7 @@ async function handleCreateAlbum(req, res, session) {
     });
   } catch (err) {
     if (err.code === 'ARTIST_NOT_FOUND') return sendJson(res, 409, { ok: false, error: 'Nenhum artista cadastrado.' });
-    if (err.code === 'SLUG_CONFLICT' || err.code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug já existe.' });
+    if (err.code === 'SLUG_CONFLICT' || pgErrorOf(err).code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug já existe.' });
     throw err;
   }
 
@@ -1131,7 +1131,7 @@ async function handleUpdateAlbum(req, res, session) {
     catch (e) { console.warn('[admin] audit album.update falhou:', e.message); }
     return sendJson(res, 200, { ok: true, album: updated[0] });
   } catch (err) {
-    if (err.code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug já existe.' });
+    if (pgErrorOf(err).code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug já existe.' });
     throw err;
   }
 }
@@ -1255,7 +1255,7 @@ async function handleCreateTrack(req, res, session) {
     });
   } catch (err) {
     if (err.code === 'ALBUM_NOT_FOUND') return sendJson(res, 404, { ok: false, error: 'Álbum não encontrado.' });
-    if (err.code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug de faixa já existe. Ajuste o título.' });
+    if (pgErrorOf(err).code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug de faixa já existe. Ajuste o título.' });
     throw err;
   }
 
@@ -1396,14 +1396,24 @@ async function handleUpdateTrack(req, res, session) {
       if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
       audit('track.paths.manual', { actor: session.user, target: trackId, key: p, via: v.via }).catch(() => {});
     } else {
-      let kind;
-      try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'fullPath com formato inválido.' }); }
-      if (kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full (premium/<álbum>/<faixa>.mp3).' });
+      // Fluxo de upload-confirm OU escolha direta do administrador: se o caminho
+      // não casa com uma intenção de upload confirmada, aceita mesmo assim desde
+      // que seja bem-formado e o objeto exista de fato no Storage.
+      let kind = null;
+      try { kind = inferKindFromKey(p); } catch { kind = null; }
+      if (kind && kind !== 'audio-full') return sendJson(res, 400, { ok: false, error: 'fullPath deve ser audio-full (premium/<álbum>/<faixa>.mp3).' });
       const allowed = await assertPathFromConsumedIntent(p, session.user);
-      if (!allowed) return sendJson(res, 400, { ok: false, error: 'fullPath não corresponde a um upload confirmado. Use upload-confirm.' });
-      let exists;
-      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
-      if (!exists) return sendJson(res, 400, { ok: false, error: 'fullPath não existe no Storage.' });
+      if (!allowed) {
+        const chk = staticValidateManualKey(p, false);
+        if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
+        const v = await verifyManualObject(p, false);
+        if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
+        audit('track.paths.admin-choice', { actor: session.user, target: trackId, key: p, field: 'fullPath', via: v.via }).catch(() => {});
+      } else {
+        let exists;
+        try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
+        if (!exists) return sendJson(res, 400, { ok: false, error: 'fullPath não existe no Storage.' });
+      }
     }
     patch.fullPath = p; patch.streamKey = p;
   }
@@ -1419,14 +1429,22 @@ async function handleUpdateTrack(req, res, session) {
       if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
       audit('track.paths.manual', { actor: session.user, target: trackId, key: p, via: v.via }).catch(() => {});
     } else {
-      let kind;
-      try { kind = inferKindFromKey(p); } catch { return sendJson(res, 400, { ok: false, error: 'previewPath com formato inválido.' }); }
-      if (kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview (previews/<faixa>.mp3).' });
+      // Mesma regra do fullPath: escolha do administrador é aceita se o objeto existe.
+      let kind = null;
+      try { kind = inferKindFromKey(p); } catch { kind = null; }
+      if (kind && kind !== 'audio-preview') return sendJson(res, 400, { ok: false, error: 'previewPath deve ser audio-preview (previews/<faixa>.mp3).' });
       const allowed = await assertPathFromConsumedIntent(p, session.user);
-      if (!allowed) return sendJson(res, 400, { ok: false, error: 'previewPath não corresponde a um upload confirmado. Use upload-confirm.' });
-      let exists;
-      try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
-      if (!exists) return sendJson(res, 400, { ok: false, error: 'previewPath não existe no Storage.' });
+      if (!allowed) {
+        const chk = staticValidateManualKey(p, true);
+        if (!chk.ok) return sendJson(res, 400, { ok: false, error: chk.error });
+        const v = await verifyManualObject(p, true);
+        if (!v.ok) return sendJson(res, v.status || 400, { ok: false, error: v.error });
+        audit('track.paths.admin-choice', { actor: session.user, target: trackId, key: p, field: 'previewPath', via: v.via }).catch(() => {});
+      } else {
+        let exists;
+        try { exists = await getObjectMetadata(p); } catch { return sendJson(res, 502, { ok: false, error: 'Falha ao consultar Storage.' }); }
+        if (!exists) return sendJson(res, 400, { ok: false, error: 'previewPath não existe no Storage.' });
+      }
     }
     patch.previewPath = p; patch.previewKey = p;
   }
@@ -1469,7 +1487,7 @@ async function handleUpdateTrack(req, res, session) {
     catch (e) { console.warn('[admin] audit track.update falhou:', e.message); }
     return sendJson(res, 200, { ok: true, track: updated[0] });
   } catch (err) {
-    if (err.code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug de faixa já existe. Ajuste o título.' });
+    if (pgErrorOf(err).code === '23505') return sendJson(res, 409, { ok: false, error: 'Slug de faixa já existe. Ajuste o título.' });
     throw err;
   }
 }
@@ -1589,6 +1607,20 @@ function validateLyricsPayload(lyrics) {
 // UP-04: produto de aluguel da faixa — o site cobra por rental_products.id
 // (payments.js), então o painel passa a criar/atualizar/desativar o produto
 // quando o preço da faixa é definido no modal. Pure function (testável).
+// Drizzle envolve erros do PostgreSQL (DrizzleQueryError): código/constraint
+// reais ficam em err.cause — e dentro de db.transaction o erro vem com DUAS
+// camadas de embrulho. Percorre a cadeia de causes até achar o .code do pg.
+function pgErrorOf(err) {
+  let current = err;
+  let prev = {};
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (current.code) return current;
+    prev = current;
+    current = current.cause;
+  }
+  return prev.cause || prev;
+}
+
 function planRentalProduct({ existing, title, priceCents, rentalHours }) {
   const name = `Aluguel — ${String(title || '').trim().slice(0, 120)}`;
   const rh = Number(rentalHours);
