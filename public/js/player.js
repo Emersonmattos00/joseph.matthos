@@ -1156,6 +1156,12 @@ async function commitTrack(prepared, autoplay, operationId, navigationToken, res
     try { updatePlayerUI(currentTrackMeta); } catch (e) { console.warn(e); }
     try { resetProgressUI(); } catch (e) { console.warn(e); }
     try { renderCurrentCatalog(prepared.trackId); } catch (e) { console.warn(e); }
+    // O mini-player aparece no ato quando a reprodução começa fora da aba player
+    // (ex.: rádio) — antes ele só era exibido ao trocar de aba.
+    if (els.miniPlayer && currentTrackId) {
+      const activeTab = document.querySelector('.mobile-tab.active')?.dataset.tab;
+      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'flex' : 'none';
+    }
 
     if (!autoplay) {
       releaseAndDisposeSnapshot(snapshot);
@@ -1748,6 +1754,25 @@ async function bootPlayer() {
   els.miniNextBtn?.addEventListener('click', () => window.playerNext(false));
   els.miniPrevBtn?.addEventListener('click', () => window.playerPrev());
   els.miniOpenBtn?.addEventListener('click', () => switchTab('player'));
+
+  // ─── Mini-player retrátil (alça superior recolhe/expande) ───
+  const miniCollapseBtn = document.getElementById('miniCollapseBtn');
+  if (miniCollapseBtn && els.miniPlayer) {
+    let miniCollapsed = false;
+    try { miniCollapsed = sessionStorage.getItem('mini_collapsed') === 'true'; } catch {}
+    const applyMiniCollapse = (on) => {
+      els.miniPlayer.classList.toggle('is-collapsed', on);
+      miniCollapseBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      miniCollapseBtn.setAttribute('aria-label', on ? 'Expandir mini-player' : 'Recolher mini-player');
+      miniCollapseBtn.title = on ? 'Expandir mini-player' : 'Recolher mini-player';
+    };
+    applyMiniCollapse(miniCollapsed);
+    miniCollapseBtn.addEventListener('click', () => {
+      miniCollapsed = !miniCollapsed;
+      try { sessionStorage.setItem('mini_collapsed', String(miniCollapsed)); } catch {}
+      applyMiniCollapse(miniCollapsed);
+    });
+  }
 
   // ─── Controles da aba Rádio (espelham os da aba player) ───
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
