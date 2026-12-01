@@ -832,10 +832,33 @@ async function invalidatePlanCache(userId) {
 // legítimas da própria página, o Origin que o navegador envia é exatamente o
 // Host atingido. Um atacante controla o Origin, mas nunca o Host de destino,
 // então aceitar origin === host é seguro contra CSRF.
+// Quando há proxy reverso (nginx/Vercel), o Host interno pode ser reescrito —
+// o X-Forwarded-Host (definido pelo proxy, não pelo atacante) tem prioridade.
 function reqHostOrigin(req) {
-  const host = String(req?.headers?.host || '').trim().toLowerCase();
-  if (!host || !/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(host)) return null;
-  return `${IS_PROD ? 'https' : 'http'}://${host}`;
+  const rawHost = String(req?.headers?.['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase()
+    || String(req?.headers?.host || '').trim().toLowerCase();
+  if (!rawHost || !/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(rawHost)) return null;
+  return `${IS_PROD ? 'https' : 'http'}://${rawHost}`;
+}
+
+// Mesmo site: aceita www/apex/subdomínios do próprio domínio (ex.:
+// www.josephmatthos.com.br ↔ josephmatthos.com.br ↔ app.josephmatthos.com.br).
+// Compara SEMPRE contra o host DA PRÓPRIA requisição — um Origin de outro
+// domínio (evil.com) nunca bate, então o CSRF segue bloqueado.
+function hostNoWww(h) {
+  return String(h || '').trim().toLowerCase().replace(/^www\./, '').split(':')[0];
+}
+function isSameSiteHost(originUrl, req) {
+  try {
+    const o = new URL(String(originUrl).trim());
+    const fwdHost = String(req?.headers?.['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+    const reqHost = String(req?.headers?.host || '').trim().toLowerCase();
+    const own = hostNoWww(fwdHost || reqHost);
+    const other = hostNoWww(o.hostname);
+    if (!own || !other) return false;
+    if (IS_PROD && o.protocol !== 'https:') return false;
+    return own === other || own.endsWith('.' + other) || other.endsWith('.' + own);
+  } catch { return false; }
 }
 
 function checkOrigin(req) {
@@ -852,13 +875,16 @@ function checkOrigin(req) {
   if (rawOrigin) {
     const origin = normalizeOrigin(rawOrigin);
     if (!origin) return false;
-    return ALLOWED_ORIGINS.has(origin) || origin === sameOrigin;
+    if (ALLOWED_ORIGINS.has(origin) || (sameOrigin && origin === sameOrigin)) return true;
+    // Tolerância ao mesmo site (www/apex/subdomínio) e ao Host reescrito por proxy.
+    return isSameSiteHost(origin, req);
   }
 
   if (referer) {
     try {
       const refOrigin = new URL(String(referer).trim()).origin;
-      if (ALLOWED_ORIGINS.has(refOrigin) || refOrigin === sameOrigin) return true;
+      if (ALLOWED_ORIGINS.has(refOrigin) || (sameOrigin && refOrigin === sameOrigin)) return true;
+      if (isSameSiteHost(refOrigin, req)) return true;
     } catch {}
     return false;
   }
@@ -873,7 +899,9 @@ function validatedOrigin(req) {
   const origin = normalizeOrigin(raw);
   if (!origin) return null;
   if (ALLOWED_ORIGINS.has(origin)) return origin;
-  return origin === reqHostOrigin(req) ? origin : null;
+  const sameOrigin = reqHostOrigin(req);
+  if (sameOrigin && origin === sameOrigin) return origin;
+  return isSameSiteHost(origin, req) ? origin : null;
 }
 
 // ─── HMAC ─────────────────────────────────────────────────
