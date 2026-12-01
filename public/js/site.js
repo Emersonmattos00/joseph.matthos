@@ -1525,7 +1525,10 @@ async function onLoginSubmit(e) {
     const json = await r.json();
     if (!r.ok || !json.ok) { errEl.textContent = json.error || 'E-mail ou senha incorretos.'; return; }
     errEl.textContent = '';
-    SITE.user = json.user; e.target.reset(); closeModal('loginModal');
+    // O backend devolve o plano no topo da resposta — mesmo formato do
+    // loadUser(), para o chip não piscar "Free" até o /me responder.
+    SITE.user = { ...json.user, plan: json.plan ?? json.user?.plan, planDegraded: json.planDegraded ?? false };
+    e.target.reset(); closeModal('loginModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast(`Bem-vindo, ${(json.user.name || json.user.email).split(' ')[0]}!`, '✦');
   } catch (err) { console.error('[login]', err); errEl.textContent = 'Serviço indisponível.'; }
@@ -1546,7 +1549,9 @@ async function onSignupSubmit(e) {
     const json = await r.json();
     if (!r.ok || !json.ok) { errEl.textContent = json.error || 'Não foi possível criar a conta.'; return; }
     if (json.requiresEmailConfirmation) { errEl.textContent = 'Verifique seu e-mail para ativar a conta.'; return; }
-    SITE.user = json.user; e.target.reset(); closeModal('signupModal');
+    // Mesmo formato do loadUser(): conta nova nasce free, mas o campo fica preenchido.
+    SITE.user = { ...json.user, plan: json.plan ?? json.user?.plan ?? 'free', planDegraded: json.planDegraded ?? false };
+    e.target.reset(); closeModal('signupModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast('Conta criada. Bem-vindo!', '✦');
   } catch (err) { console.error('[signup]', err); errEl.textContent = 'Serviço indisponível.'; }
