@@ -117,7 +117,7 @@ const tracks = pgTable('tracks', {
   index('tracks_album_id_idx').on(t.albumId),
   index('tracks_album_id_track_number_idx').on(t.albumId, t.trackNumber),
   index('tracks_artist_id_idx').on(t.artistId),
-  uniqueIndex('tracks_slug_key').on(t.slug),
+  uniqueIndex('tracks_slug_key').on(t.albumId, t.slug),
   index('tracks_status_idx').on(t.status)
 ]);
 
