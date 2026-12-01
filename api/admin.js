@@ -125,7 +125,7 @@ function buildIntentDefinitivePath(kind, intentionId, quarantinePath) {
 // ─────────────────────────────────────────────────────────────
 // HANDLER PRINCIPAL
 // ─────────────────────────────────────────────────────────────
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Vary', 'Cookie');
   res.setHeader('Allow', 'GET, HEAD, POST, PUT, PATCH, DELETE');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1914,3 +1914,8 @@ function isUuid(s) {
 function addDaysIso(days) {
   return new Date(Date.now() + days * 86400000).toISOString();
                                           }
+
+// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
+// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
+const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
+module.exports = async (req, res) => __runWithGuard('admin', req, res, () => handler(req, res));
