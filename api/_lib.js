@@ -760,6 +760,23 @@ async function getPlanForUserDetailed(userId) {
   let plan = 'free';
   let degraded = false;
   let reason = 'ok';
+  // UP-02: recalcula o plano direto das tabelas (normalizePlanCode) para o
+  // usuário NÃO voltar a 'free' quando a view não puder ser usada.
+  const planFromTables = async (fallbackReason) => {
+    const sql = resolveDbSql();
+    if (!sql) throw new Error('DB_SQL_UNAVAILABLE');
+    const subRes = await sql`SELECT s.status, s.current_period_end, p.name AS plan_name, p.interval_unit
+      FROM subscriptions s LEFT JOIN plans p ON p.id = s.plan_id
+      WHERE s.user_id = ${userId}`;
+    const rentRes = await sql`SELECT status, expires_at FROM rentals WHERE user_id = ${userId}`;
+    const subs = Array.isArray(subRes) ? subRes : (subRes?.rows || []);
+    const rents = Array.isArray(rentRes) ? rentRes : (rentRes?.rows || []);
+    const fallbackPlan = computePlanFromRows(subs, rents);
+    if (!VALID_PLANS.has(fallbackPlan)) throw new Error('fallback_invalid_plan');
+    plan = fallbackPlan;
+    degraded = false;
+    reason = fallbackReason;
+  };
   try {
     const sql = resolveDbSql();
     if (!sql) throw new Error('DB_SQL_UNAVAILABLE');
@@ -774,27 +791,15 @@ async function getPlanForUserDetailed(userId) {
         plan = candidate;
         reason = 'ok';
       } else {
-        degraded = true;
-        reason = 'invalid_plan_value';
+        // A view existe mas devolveu um valor fora dos slugs válidos — o nome
+        // comercial do plano (ex.: "Premium Anual") em vez do tier. Recalcula
+        // das tabelas em vez de degradar o usuário para free.
+        await planFromTables('fallback_invalid_view_value');
       }
     }
   } catch (err) {
-    // UP-02: a view effective_plan falhou (ausente/quebrada) — recalcula o
-    // plano direto das tabelas para o usuário NÃO voltar a 'free' degradado.
     try {
-      const sql = resolveDbSql();
-      if (!sql) throw new Error('DB_SQL_UNAVAILABLE');
-      const subRes = await sql`SELECT s.status, s.current_period_end, p.name AS plan_name, p.interval_unit
-        FROM subscriptions s LEFT JOIN plans p ON p.id = s.plan_id
-        WHERE s.user_id = ${userId}`;
-      const rentRes = await sql`SELECT status, expires_at FROM rentals WHERE user_id = ${userId}`;
-      const subs = Array.isArray(subRes) ? subRes : (subRes?.rows || []);
-      const rents = Array.isArray(rentRes) ? rentRes : (rentRes?.rows || []);
-      const fallbackPlan = computePlanFromRows(subs, rents);
-      if (!VALID_PLANS.has(fallbackPlan)) throw new Error('fallback_invalid_plan');
-      plan = fallbackPlan;
-      degraded = false;
-      reason = 'fallback_no_view';
+      await planFromTables('fallback_no_view');
     } catch (err2) {
       degraded = true;
       reason = 'query_error';
