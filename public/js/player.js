@@ -856,7 +856,7 @@ function updatePlayerUI(meta) {
   if (radioTitleEl) radioTitleEl.textContent = meta.title;
   const radioStatusEl = document.getElementById('radioStatus');
   if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
-    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
+    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas`
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   
   // Atualiza o coração no miniplayer
@@ -1518,7 +1518,7 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
-      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
+      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Sem parar.`
       : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
