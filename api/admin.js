@@ -1371,7 +1371,9 @@ async function handleUpdateTrack(req, res, session) {
   if (body.lyrics !== undefined) { // UP-04: letras agora salvam junto da faixa
     const lv = validateLyricsPayload(body.lyrics);
     if (!lv.ok) return sendJson(res, lv.status, { ok: false, error: lv.error });
-    patch.lyrics = body.lyrics;
+    const norm = normalizeLyricsStorage(body.lyrics);
+    if (!norm.ok) return sendJson(res, norm.status, { ok: false, error: norm.error });
+    patch.lyrics = norm.value;
   }
   if (body.status !== undefined) {
     if (body.status !== 'PUBLISHED' && body.status !== 'DRAFT') return sendJson(res, 400, { ok: false, error: 'Status deve ser PUBLISHED ou DRAFT.' });
@@ -1604,6 +1606,34 @@ function validateLyricsPayload(lyrics) {
   return { ok: true, status: 200, error: null };
 }
 
+// UP-04b: normaliza a letra antes de gravar no jsonb. String que "parece
+// JSON" mas não parseia (ex.: '[],]') é REJEITADA — antes ela era gravada
+// como string dentro do jsonb e o site exibia o lixo como linha de letra.
+function normalizeLyricsStorage(lyrics) {
+  if (lyrics === null || lyrics === undefined) return { ok: true, value: null };
+  if (Array.isArray(lyrics)) return { ok: true, value: lyrics };
+  if (typeof lyrics === 'string') {
+    const t = lyrics.trim();
+    if (!t) return { ok: true, value: [] };
+    if (t.startsWith('[') || t.startsWith('{')) {
+      let parsed;
+      try { parsed = JSON.parse(t); }
+      catch { return { ok: false, status: 400, error: 'Letra malformada: parece JSON mas não parseia (ex.: "[],]").' }; }
+      if (Array.isArray(parsed)) return { ok: true, value: parsed };
+      if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.lines)) return { ok: true, value: parsed.lines };
+        if (Array.isArray(parsed.verses)) return { ok: true, value: parsed.verses };
+        if (typeof parsed.text === 'string') return normalizeLyricsStorage(parsed.text);
+        return { ok: false, status: 400, error: 'Objeto de letra sem linhas reconhecíveis.' };
+      }
+      if (typeof parsed === 'string') return normalizeLyricsStorage(parsed);
+      return { ok: false, status: 400, error: 'Letra em JSON deve ser um array de linhas.' };
+    }
+    return { ok: true, value: t }; // texto simples — a leitura tem modo texto
+  }
+  return { ok: false, status: 400, error: 'Letra inválida.' };
+}
+
 // UP-04: produto de aluguel da faixa — o site cobra por rental_products.id
 // (payments.js), então o painel passa a criar/atualizar/desativar o produto
 // quando o preço da faixa é definido no modal. Pure function (testável).
@@ -1652,8 +1682,10 @@ async function handleUpdateLyrics(req, res, session) {
   const lyrics = parseBody(req).lyrics;
   const lv = validateLyricsPayload(lyrics); // UP-04
   if (!lv.ok) return sendJson(res, lv.status, { ok: false, error: lv.error });
+  const norm = normalizeLyricsStorage(lyrics); // UP-04b: rejeita JSON quebrado
+  if (!norm.ok) return sendJson(res, norm.status, { ok: false, error: norm.error });
 
-  const updated = await db.update(tracks).set({ lyrics }).where(eq(tracks.id, trackId)).returning();
+  const updated = await db.update(tracks).set({ lyrics: norm.value }).where(eq(tracks.id, trackId)).returning();
   if (!updated.length) return sendJson(res, 404, { ok: false, error: 'Faixa não encontrada.' });
 
   try { await audit('track.lyrics.update', { actor: session.user, target: trackId }); }
