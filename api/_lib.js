@@ -546,7 +546,12 @@ function resolveAuditTable(event, override) {
   if (override === 'admin') return 'admin_audit';
   if (override === 'auth') return 'auth_audit_log';
   const e = String(event || '').toLowerCase();
-  const adminPrefixes = ['admin_', 'admin.', 'content.', 'upload', 'user.plan', 'album.', 'track.', 'plan.', 'payment.', 'sales.'];
+  // PATCH-AUDITORIA (M1): 'user.plan' ampliado para 'user.' — cobre
+  // user.delete (anonimização LGPD). 'download.' adicionado — cobre
+  // download.single/download.album (distribuição de áudio pago).
+  // Ambos antes caíam em auth_audit_log e ficavam invisíveis na
+  // aba Auditoria do painel (handleGetAudit lê só admin_audit).
+  const adminPrefixes = ['admin_', 'admin.', 'content.', 'upload', 'user.', 'download.', 'album.', 'track.', 'plan.', 'payment.', 'sales.'];
   if (adminPrefixes.some(prefix => e.startsWith(prefix))) return 'admin_audit';
   return 'auth_audit_log';
 }
