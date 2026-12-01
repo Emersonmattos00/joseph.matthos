@@ -1317,7 +1317,7 @@ const KNOWN_ACTIONS = new Set([
   'me',
 ]);
 
-module.exports = async (req, res) => {
+const __apiHandler = async (req, res) => {
   const action = parseAction(req);
   const originOk = checkOrigin(req);
   const origin = validatedOrigin(req);
@@ -1452,3 +1452,8 @@ module.exports = async (req, res) => {
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 };
+
+// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
+// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
+const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
+module.exports = async (req, res) => __runWithGuard('auth', req, res, () => __apiHandler(req, res));
