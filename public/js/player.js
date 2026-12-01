@@ -856,7 +856,7 @@ function updatePlayerUI(meta) {
   if (radioTitleEl) radioTitleEl.textContent = meta.title;
   const radioStatusEl = document.getElementById('radioStatus');
   if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
-    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas`
+    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   
   // Atualiza o coração no miniplayer
@@ -1476,9 +1476,11 @@ async function buildRadioTracks() {
   const data = await res.json();
   if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
   const map = new Map();
+  // A API não projeta capa por faixa (só por álbum), então cada faixa recebe
+  // a capa do SEU álbum de origem — o mesmo padrão usado nas playlists.
   data.albums.forEach(al => (Array.isArray(al?.tracks) ? al.tracks : []).forEach(t => {
     const id = normalizeTrackId(t?.id);
-    if (id && !map.has(id)) map.set(id, t);
+    if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
   }));
   return Array.from(map.values());
 }
@@ -1518,7 +1520,7 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
-      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Sem parar.`
+      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
       : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
