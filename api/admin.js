@@ -236,7 +236,11 @@ async function handleLogin(req, res) {
   try { await resetBucket(`admin-login:${ip}`); } catch {}
 
   const token = signHmac({ user: expectedUser, iat: Date.now(), jti: crypto.randomUUID() }, getSessionSecret());
-  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${SESSION_MAX_AGE}`, IS_PROD ? 'Secure' : null].filter(Boolean).join('; ');
+  // PATCH-AUDITORIA (B2): SameSite=Lax → Strict. Em Lax, o cookie segue em
+  // navegação top-level cross-site; combinado com GETs sem checkOrigin
+  // (download-url/download-album) um site externo podia disparar emissão
+  // de URLs assinadas autenticadas. Para painel dedicado, Strict é o padrão.
+  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${SESSION_MAX_AGE}`, IS_PROD ? 'Secure' : null].filter(Boolean).join('; ');
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; ${attrs}`);
 
   try { await audit('admin_login', { actor: expectedUser, ip, success: true }); } catch {}
@@ -249,7 +253,7 @@ async function handleSession(req, res, session) {
 
 async function handleLogout(req, res, session) {
   try { await audit('admin_logout', { actor: session.user, ip: clientIp(req) }); } catch {}
-  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0', IS_PROD ? 'Secure' : null].filter(Boolean).join('; ');
+  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0', IS_PROD ? 'Secure' : null].filter(Boolean).join('; ');
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; ${attrs}`);
   return sendJson(res, 200, { ok: true });
 }
@@ -966,7 +970,18 @@ async function handleDeleteUser(req, res, session) {
     if (adminUser && adminUser.id === userId) {
       return sendJson(res, 403, { ok: false, error: 'Não é permitido anonimizar a própria conta de administrador.' });
     }
-  } catch (e) { console.warn('[admin] check de admin falhou:', e.message); }
+  } catch (e) {
+    // PATCH-AUDITORIA (M6): guarda anti-autodeleção agora é fail-closed.
+    // Antes, um erro de DB (ou ADMIN_USER_ID inválido) apenas logava um
+    // warn e a anonimização prosseguia — podia anonimizar a própria conta
+    // admin sem saber. Se a identidade do admin estiver configurada mas a
+    // consulta falhar, bloqueia a operação (503) em vez de seguir sem saber.
+    console.warn('[admin] check de admin falhou:', e.message);
+    if (process.env.ADMIN_USER_ID || process.env.ADMIN_USER) {
+      try { await audit('user.delete', { actor: session.user, target: userId, success: false, reason: 'db_error' }); } catch {}
+      return sendJson(res, 503, { ok: false, error: 'Não foi possível validar a guarda de segurança. Tente novamente.' });
+    }
+  }
 
   const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
   if (!user) return sendJson(res, 404, { ok: false, error: 'Usuário não encontrado.' });
@@ -1109,8 +1124,19 @@ async function handleUpdateAlbum(req, res, session) {
     patch.year = y;
   }
   if (body.coverUrl !== undefined && body.cover_image !== undefined) return sendJson(res, 400, { ok: false, error: 'Use coverUrl ou cover_image, não ambos.' });
-  if (body.coverUrl !== undefined) patch.coverUrl = String(body.coverUrl).trim();
-  if (body.cover_image !== undefined) patch.coverUrl = String(body.cover_image).trim();
+  // PATCH-AUDITORIA (M3): PATCH de capa agora valida como o POST de criação
+  // (somente https://). Antes aceitava qualquer string — javascript:, data:,
+  // http:// ou texto de 1MB ia direto para o site público renderizar.
+  if (body.coverUrl !== undefined) {
+    const c = String(body.coverUrl).trim();
+    if (c && (!/^https:\/\//i.test(c) || c.length > 2048)) return sendJson(res, 400, { ok: false, error: 'URL da capa deve ser https (máx. 2048 caracteres).' });
+    patch.coverUrl = c || null;
+  }
+  if (body.cover_image !== undefined) {
+    const c = String(body.cover_image).trim();
+    if (c && (!/^https:\/\//i.test(c) || c.length > 2048)) return sendJson(res, 400, { ok: false, error: 'URL da capa deve ser https (máx. 2048 caracteres).' });
+    patch.coverUrl = c || null;
+  }
   if (body.description !== undefined) patch.description = String(body.description).trim().slice(0, 5000);
   if (body.type !== undefined) {
     const t = String(body.type).trim().toLowerCase();
