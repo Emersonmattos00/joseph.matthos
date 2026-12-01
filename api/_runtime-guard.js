@@ -29,6 +29,20 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const als = new AsyncLocalStorage();
 let installed = false;
 
+// Erros do drizzle/Neon chegam embrulhados (DrizzleQueryError → causa pg).
+// Sem isso, o log mostra só "Failed query: ..." e esconde o código real.
+function describeError(err) {
+  const parts = [];
+  let current = err;
+  for (let depth = 0; current && depth < 5; depth++) {
+    const name = current.constructor?.name || 'Error';
+    const code = current.code ? ` [code=${current.code}${current.constraint ? ` constraint=${current.constraint}` : ''}]` : '';
+    parts.push(`${name}${code}: ${String(current.message || '').slice(0, 300)}`);
+    current = current.cause;
+  }
+  return parts.join('\n  ← causa: ');
+}
+
 function respondSafe(res) {
   try {
     if (!res || res.writableEnded) return;
@@ -45,12 +59,12 @@ function install(tag) {
   installed = true;
 
   process.on('unhandledRejection', (reason) => {
-    console.error(`[runtime-guard:${tag}] unhandledRejection:`, reason?.stack || reason);
+    console.error(`[runtime-guard:${tag}] unhandledRejection:\n`, describeError(reason), '\n', reason?.stack || '');
     respondSafe(als.getStore()?.res);
   });
 
   process.on('uncaughtException', (err) => {
-    console.error(`[runtime-guard:${tag}] uncaughtException:`, err?.stack || err);
+    console.error(`[runtime-guard:${tag}] uncaughtException:\n`, describeError(err), '\n', err?.stack || '');
     respondSafe(als.getStore()?.res);
   });
 }
@@ -62,7 +76,7 @@ async function runWithGuard(tag, req, res, fn) {
   try {
     return await als.run({ req, res }, fn);
   } catch (err) {
-    console.error(`[runtime-guard:${tag}] exceção de topo:`, err?.stack || err);
+    console.error(`[runtime-guard:${tag}] exceção de topo:\n`, describeError(err), '\n', err?.stack || '');
     respondSafe(res);
   }
 }
