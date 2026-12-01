@@ -125,10 +125,17 @@ async function fetchUsers() {
     if (ctrl.signal.aborted) return;
 
     if (err && err.status === 401) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      // PATCH-AUDITORIA (M4): o erro recriado perdia o .status e o handler
+      // global (bindRefreshButtons) nunca detectava 401 para voltar ao
+      // login — o painel ficava "zumbi" com a sessão expirada.
+      const e = new Error('Sessão expirada. Faça login novamente.');
+      e.status = 401;
+      throw e;
     }
     if (err && err.status === 403) {
-      throw new Error('Sem permissão para acessar esta área.');
+      const e = new Error('Sem permissão para acessar esta área.');
+      e.status = 403;
+      throw e;
     }
 
     state.error = err?.message || 'Falha ao carregar usuários.';
