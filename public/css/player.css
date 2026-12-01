@@ -1231,7 +1231,10 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 @media (min-width: 1024px) {
-  #tab-player {
+  /* Aba Rádio espelha a estrutura da aba Player: capa à esquerda,
+     info/progresso/controles à direita. */
+  #tab-player,
+  #tab-radio {
     flex-direction: row;
     align-items: center;
     gap: 3rem;
@@ -1250,6 +1253,15 @@ body.player-page [role="slider"]:focus-visible {
   .player-cover-wrap {
     max-width: 560px;
     max-height: 62dvh;
+  }
+  /* O selo da rádio fica solto no topo, sem participar do fluxo em linha. */
+  .radio-tab-header {
+    position: absolute;
+    top: 1.1rem;
+    left: 0;
+    right: 0;
+    margin-bottom: 0;
+    justify-content: center;
   }
 }
 
@@ -1364,6 +1376,8 @@ body.player-page [role="slider"]:focus-visible {
   justify-content: center;
   gap: 0.5rem;
   padding: 0.35rem 0 0.15rem;
+  margin-bottom: 0.35rem;
+  align-self: center;
 }
 .radio-tab-label {
   font-size: 0.68rem;
@@ -1379,6 +1393,14 @@ body.player-page [role="slider"]:focus-visible {
   background: #e5484d;
   box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.6);
   animation: radioLivePulse 1.8s ease-out infinite;
+  flex-shrink: 0;
+}
+.radio-tab-header {
+  background: rgba(11, 10, 12, 0.55);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 999px;
+  padding: 0.32rem 0.9rem;
+  backdrop-filter: blur(4px);
 }
 @keyframes radioLivePulse {
   0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
@@ -1451,4 +1473,45 @@ body.player-page [role="slider"]:focus-visible {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ─── 15. MINI-PLAYER RETRÁTIL ─── */
+.mini-player {
+  transition: transform 0.28s ease;
+  will-change: transform;
+}
+/* Alça na borda superior: clicável com a barra aberta e, quando
+   recolhida, é o único trecho que permanece visível. */
+.mini-collapse-btn {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 14px;
+  border: 1px solid var(--border-soft);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 0 2px;
+  transition: background 0.15s, color 0.15s;
+  z-index: 2;
+}
+.mini-collapse-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.mini-collapse-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mini-collapse-btn svg { transition: transform 0.28s ease; }
+.mini-player.is-collapsed {
+  transform: translateY(calc(100% - 14px));
+}
+.mini-player.is-collapsed .mini-collapse-btn {
+  background: rgba(255, 255, 255, 0.1);
+}
+.mini-player.is-collapsed .mini-collapse-btn svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .mini-player, .mini-collapse-btn svg { transition: none; }
 }
