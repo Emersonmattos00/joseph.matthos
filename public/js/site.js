@@ -1705,8 +1705,12 @@ function openRadioModalUI() {
 
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
     const ok = openRadioModal();
-    closeModal('radioModal');
-    if (ok) toast('📻 Rádio iniciada — toda a discografia, sem parar.', '📻');
+    if (!ok) { closeModal('radioModal'); return; }
+    // O index não tem player visível — a barra fixa foi aposentada
+    // (style.css: .player { display:none !important }) e toda reprodução
+    // do site abre player.html. O radio.js já persistiu a fila embaralhada
+    // no sessionStorage; ?radio=true retoma a fila com a UI completa.
+    window.location.assign('/player.html?radio=true');
   });
   document.getElementById('radioStopBtn')?.addEventListener('click', () => {
     resetRadio();
