@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
@@ -232,6 +232,14 @@
 
       <!-- MINI-PLAYER -->
   <div id="miniPlayer" class="mini-player" role="region" aria-label="Mini-player" style="display: none;">
+    <!-- Alça de recolher/expandir (fica na borda superior; quando recolhido, é o único trecho visível) -->
+    <button type="button" class="mini-collapse-btn" id="miniCollapseBtn"
+            aria-expanded="true" aria-label="Recolher mini-player"
+            title="Recolher mini-player">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 12 15 18 9"/>
+      </svg>
+    </button>
     <div class="mini-left">
       <div class="mini-cover" id="miniCover" aria-hidden="true"></div>
       <div class="mini-info">
@@ -279,6 +287,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/player.js?v=36"></script>
+  <script type="module" src="/js/player.js?v=37"></script>
 </body>
 </html>
