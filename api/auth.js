@@ -121,6 +121,20 @@ const NETWORK_ERR_CODES = new Set([
   '53300',
 ]);
 
+// Drizzle envolve erros do PostgreSQL (DrizzleQueryError): código/constraint
+// reais ficam em err.cause — e dentro de db.transaction o erro vem com DUAS
+// camadas de embrulho. Percorre a cadeia de causes até achar o .code do pg.
+function pgErrorOf(err) {
+  let current = err;
+  let prev = {};
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (current.code) return current;
+    prev = current;
+    current = current.cause;
+  }
+  return prev.cause || prev;
+}
+
 function isDbUnavailable(err) {
   let current = err;
   for (let depth = 0; current && depth < 5; depth++) {
@@ -568,8 +582,9 @@ async function handleSignup(req, res) {
     if (err.code === 'EMAIL_TAKEN') {
       return sendJson(res, 409, { ok: false, error: 'E-mail já cadastrado.' });
     }
-    if (err.code === '23505') {
-      const constraint = String(err.constraint || err.detail || '').toLowerCase();
+    const pge = pgErrorOf(err);
+    if (pge.code === '23505') {
+      const constraint = String(pge.constraint || pge.detail || '').toLowerCase();
       if (constraint.includes('email') || constraint.includes('users_email')) {
         return sendJson(res, 409, { ok: false, error: 'E-mail já cadastrado.' });
       }
