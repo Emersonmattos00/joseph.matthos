@@ -54,6 +54,31 @@ const APP_URL = () =>
     .trim()
     .replace(/\/+$/, '');
 
+// URL base absoluta para back_urls/notification_url do Mercado Pago:
+// usa APP_URL/PUBLIC_SITE_URL quando configuradas; senão DERIVA DA
+// PRÓPRIA REQUISIÇÃO (Origin → Referer → Host + X-Forwarded-Proto).
+// Assim o checkout não morre com 500 quando a env não foi definida no deploy.
+function requestBaseUrl(req) {
+  try {
+    const origin = req?.headers?.origin;
+    if (origin) return String(origin).trim().replace(/\/+$/, '');
+    const referer = req?.headers?.referer;
+    if (referer) {
+      const ref = new URL(String(referer).trim());
+      return ref.origin;
+    }
+    const host = String(req?.headers?.['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase()
+      || String(req?.headers?.host || '').trim().toLowerCase();
+    if (!host) return '';
+    const proto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+      || (process.env.NODE_ENV === 'production' ? 'https' : 'http');
+    return `${proto}://${host}`;
+  } catch { return ''; }
+}
+function resolveBaseUrl(req) {
+  return APP_URL() || requestBaseUrl(req);
+}
+
 const WEBHOOK_MAX_AGE_MS = 5 * 60 * 1000;
 
 // Invalida os dois caches afetados por mudanças de acesso/plano.
@@ -272,12 +297,12 @@ async function handleRental(req, res, user) {
     });
   }
 
-  const base = APP_URL();
+  const base = resolveBaseUrl(req);
 
   if (!base) {
     return res.status(500).json({
       ok: false,
-      error: 'APP_URL não configurada no servidor',
+      error: 'Não foi possível determinar a URL base do checkout (configure APP_URL).',
     });
   }
 
@@ -568,12 +593,12 @@ async function handleSubscription(req, res, user) {
     });
   }
 
-  const base = APP_URL();
+  const base = resolveBaseUrl(req);
 
   if (!base) {
     return res.status(500).json({
       ok: false,
-      error: 'APP_URL não configurada no servidor',
+      error: 'Não foi possível determinar a URL base do checkout (configure APP_URL).',
     });
   }
 
