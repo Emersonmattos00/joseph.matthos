@@ -822,8 +822,21 @@ async function invalidatePlanCache(userId) {
 }
 
 // ─── CSRF ─────────────────────────────────────────────────
+// Origem do próprio host que atendeu a requisição (same-origin). O site pode
+// ser acessado pelo domínio da Vercel OU por domínio próprio — em requisições
+// legítimas da própria página, o Origin que o navegador envia é exatamente o
+// Host atingido. Um atacante controla o Origin, mas nunca o Host de destino,
+// então aceitar origin === host é seguro contra CSRF.
+function reqHostOrigin(req) {
+  const host = String(req?.headers?.host || '').trim().toLowerCase();
+  if (!host || !/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(host)) return null;
+  return `${IS_PROD ? 'https' : 'http'}://${host}`;
+}
+
 function checkOrigin(req) {
-  if (!ALLOWED_ORIGINS.size) {
+  const sameOrigin = reqHostOrigin(req);
+
+  if (!ALLOWED_ORIGINS.size && !sameOrigin) {
     console.warn('[_lib] ALLOWED_ORIGINS não configurado. Bloqueando requisições mutantes.');
     return false;
   }
@@ -834,13 +847,13 @@ function checkOrigin(req) {
   if (rawOrigin) {
     const origin = normalizeOrigin(rawOrigin);
     if (!origin) return false;
-    return ALLOWED_ORIGINS.has(origin);
+    return ALLOWED_ORIGINS.has(origin) || origin === sameOrigin;
   }
 
   if (referer) {
     try {
       const refOrigin = new URL(String(referer).trim()).origin;
-      if (ALLOWED_ORIGINS.has(refOrigin)) return true;
+      if (ALLOWED_ORIGINS.has(refOrigin) || refOrigin === sameOrigin) return true;
     } catch {}
     return false;
   }
@@ -854,7 +867,8 @@ function validatedOrigin(req) {
   if (!raw) return null;
   const origin = normalizeOrigin(raw);
   if (!origin) return null;
-  return ALLOWED_ORIGINS.has(origin) ? origin : null;
+  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  return origin === reqHostOrigin(req) ? origin : null;
 }
 
 // ─── HMAC ─────────────────────────────────────────────────
