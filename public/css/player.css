@@ -1355,4 +1355,100 @@ body.player-page [role="slider"]:focus-visible {
 .music-item-play-area:focus-visible {
   outline: 2px solid var(--green);
   border-radius: 6px;
-   }
+}
+
+/* ─── 14. ABA RÁDIO ─── */
+.radio-tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0 0.15rem;
+}
+.radio-tab-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.radio-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.6);
+  animation: radioLivePulse 1.8s ease-out infinite;
+}
+@keyframes radioLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(229, 72, 77, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .radio-live-dot { animation: none; }
+}
+.radio-cover-wrap .album-cover {
+  border: 2px solid rgba(212, 175, 55, 0.4);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6), 0 0 0 6px rgba(212, 175, 55, 0.06);
+}
+#tab-radio.is-radio-idle .controls-main,
+#tab-radio.is-radio-idle .progress-container {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.radio-tab-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+.radio-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 999px;
+  padding: 0.5rem 1.1rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.15s;
+}
+.radio-tab-btn:hover { background: rgba(212, 175, 55, 0.14); transform: translateY(-1px); }
+.radio-tab-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.radio-tab-btn--start {
+  background: var(--gold);
+  color: #171310;
+  border-color: var(--gold);
+  padding: 0.6rem 1.6rem;
+  font-size: 0.95rem;
+}
+.radio-tab-btn--start:hover { background: #e6c05a; }
+.radio-tab-btn--danger { border-color: rgba(229, 72, 77, 0.5); color: #ff9ba0; }
+.radio-tab-btn--danger:hover { background: rgba(229, 72, 77, 0.14); }
+.radio-queue-info {
+  text-align: center;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.55);
+  margin-top: 0.5rem;
+  min-height: 1.1em;
+}
+.radio-premium-msg {
+  text-align: center;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  max-width: 34ch;
+  margin: 0 auto;
+}
+.radio-premium-msg a {
+  color: var(--gold);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
