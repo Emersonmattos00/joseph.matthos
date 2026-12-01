@@ -452,6 +452,7 @@ function updateTabState(activeTab) {
   if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'flex' : 'none';
   if (name === 'albums') renderAlbumsTab();
   if (name === 'playlists') renderPlaylistsTab();
+  if (name === 'radio') renderRadioTab();
 }
 tabs.forEach(t => t.addEventListener('click', () => updateTabState(t)));
 function switchTab(name) { const b = document.querySelector(`.mobile-tab[data-tab="${name}"]`); if (b) updateTabState(b); }
@@ -848,6 +849,15 @@ function updatePlayerUI(meta) {
   if (els.miniCover) els.miniCover.style.backgroundImage = `url('${c}')`;
   if (els.miniTitle) els.miniTitle.textContent = meta.title;
   if (els.miniArtist) els.miniArtist.textContent = meta.artist || 'Joseph Matthos';
+  // Espelho na aba Rádio (mesma faixa, cara de player).
+  const radioCoverEl = document.getElementById('radioCover');
+  if (radioCoverEl) radioCoverEl.src = c;
+  const radioTitleEl = document.getElementById('radioTitle');
+  if (radioTitleEl) radioTitleEl.textContent = meta.title;
+  const radioStatusEl = document.getElementById('radioStatus');
+  if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
+    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
+    : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   
   // Atualiza o coração no miniplayer
   const lk = getLikeState(`jm_like_${meta.id}`);
@@ -870,6 +880,17 @@ function resetProgressUI() {
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c; }
   const miniRing = document.getElementById('miniProgressRingCircle');
   if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c; }
+  const radioFill = document.getElementById('radioProgressFill');
+  if (radioFill) radioFill.style.width = '0%';
+  const radioCur = document.getElementById('radioCurrentTime');
+  if (radioCur) radioCur.textContent = '0:00';
+  const radioDur = document.getElementById('radioDuration');
+  if (radioDur) radioDur.textContent = '0:00';
+  const radioBar = document.getElementById('radioProgressBar');
+  if (radioBar) {
+    radioBar.setAttribute('aria-valuenow', 0);
+    radioBar.setAttribute('aria-valuetext', '0:00 de 0:00');
+  }
   if (els.progressBar) {
     els.progressBar.setAttribute('aria-valuenow', 0);
     els.progressBar.setAttribute('aria-valuetext', '0:00 de 0:00');
@@ -887,6 +908,18 @@ function updateProgressUI() {
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c - (percent * c); }
   const miniRing = document.getElementById('miniProgressRingCircle');
   if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c - (percent * c); }
+  // Espelho da aba Rádio.
+  const radioFill = document.getElementById('radioProgressFill');
+  if (radioFill) radioFill.style.width = `${percent * 100}%`;
+  const radioCur = document.getElementById('radioCurrentTime');
+  if (radioCur) radioCur.textContent = formatTime(s);
+  const radioDur = document.getElementById('radioDuration');
+  if (radioDur) radioDur.textContent = formatTime(d);
+  const radioBar = document.getElementById('radioProgressBar');
+  if (radioBar) {
+    radioBar.setAttribute('aria-valuenow', d > 0 ? Math.round(percent * 100) : 0);
+    radioBar.setAttribute('aria-valuetext', `${formatTime(s)} de ${formatTime(d)}`);
+  }
   if (els.progressBar) {
     els.progressBar.setAttribute('aria-valuenow', d > 0 ? Math.round(percent * 100) : 0);
     els.progressBar.setAttribute('aria-valuetext', `${formatTime(s)} de ${formatTime(d)}`);
@@ -922,6 +955,8 @@ function attachPlaybackListeners(a) {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+    const radioPlayIcon = document.getElementById('radioPlayIcon');
+    if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     clearInterval(updateInterval);
     updateInterval = setInterval(() => { if (a !== currentAudio) return; updateProgressUI(); }, 250);
   });
@@ -929,6 +964,8 @@ function attachPlaybackListeners(a) {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    const radioPlayIcon = document.getElementById('radioPlayIcon');
+    if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     clearInterval(updateInterval);
     setBuffering(false);
     try { updateProgressUI(); } catch (e) { console.warn(e); }
@@ -1264,6 +1301,12 @@ window.tocarMusicaDaLista = async (id, mode = 'user') => {
   const ctxAfterKey = contextKey(currentPlaybackContext);
   const contextChanged = ctxBeforeKey !== ctxAfterKey;
   if (mode === 'user' || contextChanged) initShuffleState(currentPlaybackContext, id);
+  // O usuário escolheu algo no catálogo: sai do modo rádio.
+  if (currentPlaybackContext?.type !== 'radio' && radioIsActive()) {
+    setRadioMode(false);
+    radioTrackTotal = 0;
+    renderRadioTab('idle');
+  }
   return true;
 };
 
@@ -1368,18 +1411,155 @@ window.toggleShuffle = () => {
   shuffleEnabled = !shuffleEnabled;
   if (shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, currentTrackId);
   else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; shuffleQueueContextKey = null; ++shuffleQueueVersion; }
-  const b = document.getElementById('shuffleBtn');
-  if (b) { b.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; b.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
+  syncShuffleRepeatButtons();
   showToast(shuffleEnabled ? 'Aleatório ativado' : 'Aleatório desativado');
 };
 window.toggleRepeat = () => {
   if (repeatMode === 'off') repeatMode = 'all';
   else if (repeatMode === 'all') repeatMode = 'one';
   else repeatMode = 'off';
-  const b = document.getElementById('repeatBtn');
-  if (b) { b.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; b.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
+  syncShuffleRepeatButtons();
   showToast(`Repetição: ${repeatMode === 'off' ? 'Desligada' : repeatMode === 'all' ? 'Álbum' : 'Música'}`);
 };
+
+function syncShuffleRepeatButtons() {
+  const sh = els.shuffleBtn || document.getElementById('shuffleBtn');
+  const rp = els.repeatBtn || document.getElementById('repeatBtn');
+  if (sh) { sh.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; sh.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
+  if (rp) { rp.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; rp.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
+  syncRadioControls();
+}
+
+// ─── RÁDIO (aba dedicada) ───
+// A rádio é um modo sobre o motor do player: o contexto de reprodução
+// passa a ser a discografia inteira com shuffle ligado e repeat 'all' —
+// a fila embaralhada recomeça sozinha e nunca para. Os controles da aba
+// espelham os da aba player (mesmo áudio, mesmos next/prev).
+const RADIO_ACTIVE_KEY = 'radio_active';
+let radioActive = false;
+let radioPlanCache = null; // 'premium' | 'free' | null
+let radioTrackTotal = 0;
+let radioStarting = false;
+
+function radioIsActive() {
+  if (radioActive) return true;
+  try { return sessionStorage.getItem(RADIO_ACTIVE_KEY) === 'true'; } catch { return false; }
+}
+function setRadioMode(on) {
+  radioActive = Boolean(on);
+  try {
+    if (on) sessionStorage.setItem(RADIO_ACTIVE_KEY, 'true');
+    else sessionStorage.removeItem(RADIO_ACTIVE_KEY);
+  } catch {}
+}
+function fetchRadioPlan() {
+  if (radioPlanCache) return Promise.resolve(radioPlanCache);
+  return fetch('/api/auth?action=me', { credentials: 'include' })
+    .then(r => r.json())
+    .then(j => {
+      const p = String(j?.plan || '').trim().toLowerCase();
+      radioPlanCache = (j?.ok && (p === 'premium' || p === 'anual')) ? 'premium' : 'free';
+      return radioPlanCache;
+    })
+    .catch(() => null);
+}
+async function buildRadioTracks() {
+  const ctrl = createCatalogRequest();
+  const res = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
+  if (!res.ok) throw new Error('Não foi possível carregar a discografia.');
+  const data = await res.json();
+  if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
+  const map = new Map();
+  data.albums.forEach(al => (Array.isArray(al?.tracks) ? al.tracks : []).forEach(t => {
+    const id = normalizeTrackId(t?.id);
+    if (id && !map.has(id)) map.set(id, t);
+  }));
+  return Array.from(map.values());
+}
+function syncRadioControls() {
+  const sh = document.getElementById('radioShuffleBtn');
+  const rp = document.getElementById('radioRepeatBtn');
+  if (sh) { sh.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; sh.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
+  if (rp) { rp.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; rp.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
+}
+function renderRadioTab(state) {
+  const section = document.getElementById('tab-radio');
+  const actions = document.getElementById('radioTabActions');
+  const info = document.getElementById('radioQueueInfo');
+  if (!section || !actions) return;
+  if (!actions.dataset.bound) {
+    actions.dataset.bound = '1';
+    actions.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.id === 'radioStartBtn' || btn.id === 'radioRestartBtn') startRadio();
+      else if (btn.id === 'radioStopBtn') stopRadio();
+    });
+  }
+  section.classList.toggle('is-radio-idle', state ? state !== 'active' && state !== 'loading' : !radioIsActive());
+  if (state === 'premium') {
+    actions.innerHTML = '<p class="radio-premium-msg">A Rádio Joseph Matthos é exclusiva para assinantes Premium.<br><a href="/#planos">Ver planos</a></p>';
+    if (info) info.textContent = '';
+    return;
+  }
+  if (state === 'loading') {
+    actions.innerHTML = '<button class="radio-tab-btn" type="button" disabled>Montando a rádio…</button>';
+    if (info) info.textContent = 'Embaralhando toda a discografia…';
+    return;
+  }
+  if (state ? state === 'active' : radioIsActive()) {
+    actions.innerHTML =
+      '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
+      '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
+    if (info) info.textContent = radioTrackTotal
+      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
+      : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
+  } else {
+    actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
+    if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
+  }
+  syncRadioControls();
+}
+async function startRadio() {
+  if (radioStarting) return;
+  radioStarting = true;
+  try {
+    renderRadioTab('loading');
+    const plan = await fetchRadioPlan();
+    if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
+    if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
+    const tracks = await buildRadioTracks();
+    if (!tracks.length) { showToast('Nenhuma faixa publicada disponível.'); renderRadioTab('idle'); return; }
+    radioTrackTotal = tracks.length;
+    const radioContext = { type: 'radio', id: 'radio-jm', name: 'Rádio Joseph Matthos', tracks };
+    const first = tracks[Math.floor(Math.random() * tracks.length)];
+    const navId = ++navigationRequestId;
+    setRadioMode(true);
+    const result = await playTrack(String(first.id), { contextHint: radioContext, navigationToken: navId });
+    if (!result.committed) { setRadioMode(false); radioTrackTotal = 0; renderRadioTab('idle'); return; }
+    shuffleEnabled = true;
+    repeatMode = 'all';
+    initShuffleState(radioContext, currentTrackId);
+    syncShuffleRepeatButtons();
+    renderRadioTab('active');
+    showToast('📻 Rádio iniciada — toda a discografia, sem parar.');
+  } catch (err) {
+    if (err?.name === 'AbortError') { renderRadioTab('idle'); return; }
+    console.error('[radio] Falha ao iniciar:', err);
+    showToast(err.message || 'Não foi possível iniciar a rádio.');
+    renderRadioTab('idle');
+  } finally {
+    radioStarting = false;
+  }
+}
+function stopRadio() {
+  setRadioMode(false);
+  radioTrackTotal = 0;
+  if (currentAudio) { try { currentAudio.pause(); } catch {} }
+  renderRadioTab('idle');
+  showToast('Rádio encerrada.');
+}
+
 
 // Botão "Assinar" do header (player.html chama via onclick).
 // O modal de planos vive no site — redireciona para a home com a
@@ -1530,19 +1710,9 @@ window.abrirPlaylist = async (playlistId) => {
   }
 };
 
-// Fila da rádio salva pelo radio.js (modo legado, sessionStorage).
-// O redirect /player.html?radio=true era um beco sem saída — agora
-// a faixa atual da fila é retomada de fato.
-function readRadioQueueEntry() {
-  try {
-    const q = JSON.parse(sessionStorage.getItem('radio_queue') || 'null');
-    if (!Array.isArray(q) || !q.length) return null;
-    let idx = parseInt(sessionStorage.getItem('radio_index') || '0', 10);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= q.length) idx = 0;
-    const entry = q[idx];
-    return entry && normalizeTrackId(entry.trackId) ? String(entry.trackId) : null;
-  } catch { return null; }
-}
+// A rádio agora vive como ABA do player (startRadio abaixo): monta a
+// fila embaralhada da discografia inteira e toca com repeat 'all' —
+// sem depender de fila salva no sessionStorage.
 
 // ─── BOOT ───
 async function bootPlayer() {
@@ -1578,6 +1748,26 @@ async function bootPlayer() {
   els.miniNextBtn?.addEventListener('click', () => window.playerNext(false));
   els.miniPrevBtn?.addEventListener('click', () => window.playerPrev());
   els.miniOpenBtn?.addEventListener('click', () => switchTab('player'));
+
+  // ─── Controles da aba Rádio (espelham os da aba player) ───
+  document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
+    if (!radioIsActive() && (!currentAudio || !currentAudio.src)) { startRadio(); return; }
+    requestTogglePlay();
+  });
+  document.getElementById('radioNextBtn')?.addEventListener('click', () => window.playerNext(false));
+  document.getElementById('radioPrevBtn')?.addEventListener('click', () => window.playerPrev());
+  document.getElementById('radioShuffleBtn')?.addEventListener('click', () => window.toggleShuffle());
+  document.getElementById('radioRepeatBtn')?.addEventListener('click', () => window.toggleRepeat());
+  const radioBar = document.getElementById('radioProgressBar');
+  radioBar?.addEventListener('click', (e) => {
+    if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
+    const r = radioBar.getBoundingClientRect();
+    if (r.width <= 0) return;
+    const p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    currentAudio.currentTime = p * currentAudio.duration;
+    try { updateProgressUI(); } catch (err) { console.warn(err); }
+  });
+  renderRadioTab();
   document.getElementById('shuffleBtn')?.addEventListener('click', window.toggleShuffle);
   document.getElementById('repeatBtn')?.addEventListener('click', window.toggleRepeat);
 
@@ -1633,12 +1823,10 @@ async function bootPlayer() {
   if (trackId) {
     const result = await playTrack(trackId, { contextHint: null });
     if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, trackId);
-  } else if (params.get('radio') === 'true') {
-    const radioEntry = readRadioQueueEntry();
-    if (radioEntry) {
-      const result = await playTrack(radioEntry, { contextHint: null });
-      if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, radioEntry);
-    } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
+  } else if (params.get('radio') === 'true' || radioIsActive()) {
+    // Rádio: aba dedicada, fila embaralhada da discografia inteira.
+    switchTab('radio');
+    await startRadio();
   } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
 }
 
