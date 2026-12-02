@@ -990,8 +990,46 @@ function attachPlaybackListeners(a) {
 }
 
 // ─── FASE 1: PREPARE ───
+// ─── SESSÃO LONGA (rádio/reprodução por horas) ───
+// O access token dura 15 min (ACCESS_TTL em api/_lib.js) e o /api/stream decide
+// full×prévia apenas pelo cookie de acesso: sem renovação, uma página aberta
+// há mais de 15 min passa a receber PRÉVIAS silenciosamente. O site.js só
+// tenta refresh no carregamento da página; aqui mantemos a sessão viva
+// enquanto o player estiver aberto.
+const SESSION_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+const SESSION_REFRESH_STALE_MS = 8 * 60 * 1000;
+let _sessionRefreshing = false;
+let _lastSessionRefreshAt = 0;
+async function refreshSessionNow(timeoutMs = 3000) {
+  if (_sessionRefreshing) return false;
+  _sessionRefreshing = true;
+  try {
+    const work = fetch('/api/auth?action=refresh', { method: 'POST', credentials: 'include' })
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
+      .then((j) => { if (j?.ok === true) { _lastSessionRefreshAt = Date.now(); return true; } return false; })
+      .catch(() => false);
+    return await Promise.race([work, new Promise((res) => setTimeout(() => res(false), timeoutMs))]);
+  } finally {
+    _sessionRefreshing = false;
+  }
+}
+function ensureFreshSession() {
+  if (Date.now() - _lastSessionRefreshAt < SESSION_REFRESH_STALE_MS) return Promise.resolve(false);
+  return refreshSessionNow();
+}
+function scheduleSessionKeepAlive() {
+  if (window.__jmSessionKeepAlive) return;
+  window.__jmSessionKeepAlive = true;
+  refreshSessionNow();
+  setInterval(() => { refreshSessionNow(); }, SESSION_REFRESH_INTERVAL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') ensureFreshSession();
+  });
+}
+
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  try { await ensureFreshSession(); } catch {}
   let createdAudio = null;
   try {
     const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { signal });
@@ -1727,6 +1765,9 @@ async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
+  // Renovação periódica da sessão: sem ela, a rádio degrada para prévias
+  // após 15 min de página aberta (ver bloco "SESSÃO LONGA").
+  scheduleSessionKeepAlive();
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
