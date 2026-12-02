@@ -94,50 +94,10 @@ let isRenewing = false;
 let _rentContext = { albumId: null, trackIndex: null, planId: null, kind: 'track' };
 
 // ─────────────────────────────────────────────────────────────
-// PATCH-AUDITORIA (A2): retorno do Mercado Pago.
-// back_urls do checkout voltam como /?payment=success|pending|failure&order=...
-// Antes NADA lia esses parâmetros: o usuário pagava, voltava para a home
-// sem confirmação e o aluguel só aparecia após F5 manual (se o webhook
-// já tivesse processado). Agora: toast de confirmação + revalidação da
-// sessão/plano com pequenas retentativas + limpeza da query da URL.
-// ─────────────────────────────────────────────────────────────
-function handlePaymentReturn() {
-  let params;
-  try { params = new URLSearchParams(location.search); } catch { return false; }
-  const status = String(params.get('payment') || '').toLowerCase();
-  if (!status) return false;
-
-  const msgs = {
-    success: 'Pagamento confirmado! Seu acesso já está ativo.',
-    pending: 'Pagamento em processamento — o acesso aparece em instantes.',
-    failure: 'O pagamento não foi concluído. Você pode tentar novamente.'
-  };
-  try { toast(msgs[status] || 'Retorno do pagamento recebido.', status === 'success' ? '✅' : 'ℹ️'); }
-  catch { console.log('[payments-return]', msgs[status] || status); }
-
-  // Revalida sessão/plano enquanto o webhook pode ainda estar a caminho.
-  if (status === 'success' || status === 'pending') {
-    const retries = [3000, 8000, 15000];
-    for (const delay of retries) {
-      setTimeout(() => {
-        loadUser()
-          .then(() => { try { renderDiscography(); } catch {} })
-          .catch(() => {});
-      }, delay);
-    }
-  }
-
-  // Limpa a query para o refresh não reexibir o toast.
-  try { history.replaceState(null, '', location.pathname + location.hash); } catch {}
-  return true;
-}
-
-// ─────────────────────────────────────────────────────────────
 // BOOT
 // ─────────────────────────────────────────────────────────────
 async function boot() {
   try {
-    try { handlePaymentReturn(); } catch (err) { console.error('[payments-return]', err); }
     await Promise.allSettled([loadPublicData(), loadUser()]);
     if (!SITE.content) SITE.content = clone(DEFAULT_CONTENT);
 
@@ -193,6 +153,7 @@ async function boot() {
     }
 
     checkAlbumHash();
+    checkRentParam();
     console.log('✅ site.js pronto');
   } catch (err) {
     console.error('❌ Falha no boot:', err);
@@ -835,9 +796,9 @@ function renderSpotifySections() {
       lancamentosEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado no banco.</p>';
     } else {
       lancamentosEl.innerHTML = albums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${esc(safeMediaUrl(a.coverUrl)) || 'assets/img/tema.webp'}" alt="${esc(a.title)}" loading="lazy">
+            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -866,9 +827,9 @@ function renderSpotifySections() {
       albunsRecentesEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado.</p>';
     } else {
       albunsRecentesEl.innerHTML = sortedAlbums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${esc(safeMediaUrl(a.coverUrl)) || 'assets/img/tema.webp'}" alt="${esc(a.title)}" loading="lazy">
+            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -1571,6 +1532,7 @@ async function onLoginSubmit(e) {
     e.target.reset(); closeModal('loginModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast(`Bem-vindo, ${(json.user.name || json.user.email).split(' ')[0]}!`, '✦');
+    openPendingRent();
   } catch (err) { console.error('[login]', err); errEl.textContent = 'Serviço indisponível.'; }
 }
 
@@ -1594,6 +1556,7 @@ async function onSignupSubmit(e) {
     e.target.reset(); closeModal('signupModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast('Conta criada. Bem-vindo!', '✦');
+    openPendingRent();
   } catch (err) { console.error('[signup]', err); errEl.textContent = 'Serviço indisponível.'; }
 }
 
@@ -1781,6 +1744,53 @@ function checkAlbumHash() {
 }
 
 window.addEventListener('hashchange', checkAlbumHash);
+
+// ─── DEEP-LINK DE ALUGUEL (?rent=<trackId>) ───────────────────
+// O player (player.js) envia o usuário para '/?rent=<id>' quando
+// ele precisa entrar na conta antes de alugar. Sem este tratamento,
+// o botão "Alugar" apenas levava ao index sem fazer nada.
+let _pendingRentTrackId = null;
+
+function checkRentParam() {
+  let rentTrackId = null;
+  try {
+    const params = new URLSearchParams(location.search);
+    rentTrackId = params.get('rent');
+    if (rentTrackId) {
+      // Limpa a query para não reabrir o modal ao recarregar a página.
+      history.replaceState(null, '', location.pathname + (location.hash || ''));
+    }
+  } catch {}
+  if (!rentTrackId) return;
+  rentTrackId = String(rentTrackId).trim();
+  if (!rentTrackId || rentTrackId.length > 128) return;
+  if (!SITE.user) {
+    _pendingRentTrackId = rentTrackId;
+    toast('Entre na sua conta para alugar.', 'ℹ');
+    openModal('loginModal');
+    return;
+  }
+  openRentModalByTrackId(rentTrackId);
+}
+
+function openRentModalByTrackId(trackId) {
+  let albumId = null;
+  for (const album of SITE.albums || []) {
+    if (!album || !album.id) continue;
+    const tracks = resolveAlbumTracks(album);
+    if (tracks.some((t) => t && t.id != null && String(t.id) === String(trackId))) { albumId = album.id; break; }
+  }
+  if (!albumId) { toast('Faixa indisponível para aluguel.', '⚠'); return; }
+  // openRentModal → findTrackByIndex aceita tanto o id da faixa quanto o índice.
+  openRentModal(albumId, trackId);
+}
+
+function openPendingRent() {
+  if (!_pendingRentTrackId) return;
+  const id = _pendingRentTrackId;
+  _pendingRentTrackId = null;
+  openRentModalByTrackId(id);
+}
 
 function toggleLike(albumId, trackIndex, btn) {
   if (!albumId || !Number.isFinite(trackIndex)) return;
@@ -2383,17 +2393,6 @@ function openModal(id) { const el = document.getElementById(id); if (!el) return
 function closeModal(id) { const el = document.getElementById(id); if (!el) return; el.classList.remove('open'); el.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-
-// PATCH-AUDITORIA (A2): volta do checkout pelo botão "voltar" do navegador
-// restaura a página do bfcache sem reexecutar o boot — sem isto, o estado
-// de usuário/aluguel ficava desatualizado até um F5 manual.
-window.addEventListener('pageshow', (event) => {
-  if (event && event.persisted) {
-    loadUser()
-      .then(() => { try { renderDiscography(); updateAuthUI(); } catch {} })
-      .catch(() => {});
-  }
-});
 
 window.__site = {
   get state() { return { ...SITE }; },
