@@ -1515,3 +1515,99 @@ body.player-page [role="slider"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .mini-player, .mini-collapse-btn svg { transition: none; }
 }
+
+/* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ───
+   O index estiliza esses blocos via #rentModal (style.css); aqui
+   usamos os mesmos visuais com os ids locais do player. */
+#rentModalPlayer,
+#plansModalPlayer { z-index: 900; }
+
+#rentModalPlayer .rent-track-info {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.9rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 1.2rem;
+}
+#rentModalPlayer .rent-track-cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #2a252e, #0d0b0e);
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(212, 175, 55, 0.4);
+  font-weight: 900;
+  flex-shrink: 0;
+}
+#rentModalPlayer .rent-track-title { font-size: 0.98rem; font-weight: 600; color: var(--text); }
+#rentModalPlayer .rent-track-album { font-size: 0.75rem; color: var(--text-dim); }
+#rentModalPlayer .rent-options { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
+#rentModalPlayer .rent-option {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+}
+#rentModalPlayer .rent-option.selected {
+  border-color: var(--gold);
+  background: rgba(212, 175, 55, 0.08);
+}
+#rentModalPlayer .rent-option-label { font-size: 0.95rem; font-weight: 600; }
+#rentModalPlayer .rent-option-price { font-size: 1.15rem; font-weight: 900; color: var(--gold); }
+#rentModalPlayer .rent-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+#rentModalPlayer .rent-tab {
+  flex: 1;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: 0.2s;
+}
+#rentModalPlayer .rent-tab.active {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: rgba(212, 175, 55, 0.08);
+}
+#rentModalPlayer .rent-tab:disabled { opacity: 0.4; cursor: not-allowed; }
+
+#plansModalPlayer .plans-grid {
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin-top: 0;
+}
+#plansModalPlayer .plan-card { padding: 1.4rem 1.3rem; }
+#plansModalPlayer .plan-price { font-size: 1.9rem; margin: 0.5rem 0 0.2rem; }
+#plansModalPlayer .plan-features { margin-bottom: 1.1rem; }
+#plansModalPlayer .plan-badge {
+  position: absolute;
+  top: -10px;
+  right: 1rem;
+  background: var(--gold);
+  color: #0b0a0c;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+}
