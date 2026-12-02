@@ -99,7 +99,16 @@ for (const name of apiFiles) {
     console.log(`API carregada: /api/${name}`);
   } catch (error) {
     console.error(`Falha ao carregar API "${name}":`, error);
-    if (process.env.NODE_ENV === 'production') throw error;
+    // RESILIÊNCIA (12/12): antes, qualquer API que falhasse ao carregar em
+    // produção derrubava o servidor inteiro — o site saía do ar por completo
+    // (páginas estáticas, CSS, JS) e o service worker do navegador passava a
+    // exibir uma versão antiga em cache. Agora o servidor continua de pé:
+    // o endpoint afetado responde 503 JSON e o restante do site funciona.
+    const failedAt = new Date().toISOString();
+    app.all(`/api/${name}`, (req, res) => {
+      console.error(`[API ${name}] Chamada ignorada — módulo falhou ao carregar em ${failedAt}.`);
+      res.status(503).json({ ok: false, error: 'Serviço temporariamente indisponível.' });
+    });
   }
 }
 
