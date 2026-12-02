@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v24'; // <-- BUMPEI A VERSÃO PARA FORÇAR ATUALIZAÇÃO
+const CACHE_VERSION = 'jm-v25'; // BUMP: modais de Alugar/Assinar no player + deep-link ?rent no site
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
