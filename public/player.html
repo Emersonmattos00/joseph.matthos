@@ -230,6 +230,40 @@
     </main>
   </div>
 
+  <!-- ═══════════ MODAL DE PLANOS (Assinar dentro do player) ═══════════ -->
+  <div class="modal-overlay" id="plansModalPlayer" role="dialog" aria-modal="true" aria-labelledby="plansModalPlayerTitle" aria-hidden="true">
+    <div class="modal modal-wide">
+      <button class="modal-close" type="button" data-player-modal-close aria-label="Fechar modal">&times;</button>
+      <h2 id="plansModalPlayerTitle">Escolha seu <span style="color:var(--accent);">plano</span></h2>
+      <p class="sub">Apoie a arte independente e tenha acesso ilimitado.</p>
+      <p id="plansModalPlayerNote" class="hint" style="display:none;color:var(--text-dim);font-size:0.8rem;margin-bottom:1rem;">Entre na sua conta para assinar — você será levado ao login.</p>
+      <div class="plans-grid plans-grid--player" id="plansGridPlayer"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ MODAL DE ALUGUEL (Alugar dentro do player) ═══════════ -->
+  <div class="modal-overlay" id="rentModalPlayer" role="dialog" aria-modal="true" aria-labelledby="rentModalPlayerTitle" aria-hidden="true">
+    <div class="modal">
+      <button class="modal-close" type="button" data-player-modal-close aria-label="Fechar modal">&times;</button>
+      <h2 id="rentModalPlayerTitle">Alugar <span style="color:var(--accent);">faixa</span></h2>
+      <p class="sub" id="rentModalPlayerSub">Escolha por quanto tempo quer ouvir.</p>
+      <div class="rent-tabs" id="rentTabsPlayer" role="tablist" style="display:none;">
+        <button class="rent-tab" type="button" data-rent-kind="track" role="tab" aria-selected="false">Faixa</button>
+        <button class="rent-tab" type="button" data-rent-kind="album" role="tab" aria-selected="false">Álbum inteiro</button>
+      </div>
+      <div class="rent-track-info" id="rentTrackInfoPlayer">
+        <div class="rent-track-cover" id="rentTrackCoverPlayer"></div>
+        <div>
+          <div class="rent-track-title" id="rentTrackTitlePlayer">—</div>
+          <div class="rent-track-album" id="rentTrackAlbumPlayer">—</div>
+        </div>
+      </div>
+      <div class="rent-options" id="rentOptionsPlayer"></div>
+      <div class="form-error" id="rentErrorPlayer" role="alert"></div>
+      <button class="btn btn-primary btn-block" id="rentConfirmBtnPlayer" type="button" style="margin-top:0.5rem;">Continuar para pagamento</button>
+    </div>
+  </div>
+
       <!-- MINI-PLAYER -->
   <div id="miniPlayer" class="mini-player" role="region" aria-label="Mini-player" style="display: none;">
     <!-- Alça de recolher/expandir (fica na borda superior; quando recolhido, é o único trecho visível) -->
