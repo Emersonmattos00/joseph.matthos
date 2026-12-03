@@ -68,9 +68,18 @@ function resolveAlbumTracks(album) {
   if (Array.isArray(album.tracks) && album.tracks.length > 0) {
     return album.tracks;
   }
-  const all = Object.values(SITE.tracks || {});
-  return all
-    .filter((t) => t && t.albumId === album.id)
+  // M-3 (auditoria 03/12/2026): SITE.tracks indexa cada faixa 2× (por id e
+  // por "albumId:trackNumber"); o fallback antigo devolvia cada faixa
+  // DUPLICADA. Dedupe por id protege o caso de album.tracks vazio.
+  const seen = new Set();
+  return Object.values(SITE.tracks || {})
+    .filter((t) => {
+      if (!t || t.albumId !== album.id || t.id == null) return false;
+      const key = String(t.id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .sort((a, b) => (a.trackNumber || 0) - (b.trackNumber || 0));
 }
 
@@ -91,30 +100,72 @@ let renewTimer = null;
 let currentAbortController = null;
 let isRenewing = false;
 
-let _rentContext = { albumId: null, trackIndex: null, planId: null, kind: 'track' };
+let _rentContext = { albumId: null, trackIndex: null, trackId: null, planId: null, kind: 'track' };
+
+// ─────────────────────────────────────────────────────────────
+// P-03 (auditoria 03/12/2026): devolve APENAS os planos de aluguel do
+// item aberto no modal. Antes, o modal exibia o pool global (produtos de
+// todas as faixas combinados) — o usuário via preço de outra faixa e, ao
+// confirmar, o backend rejeitava (404 "Produto de aluguel não encontrado
+// para este item"). Faixa → produtos cujo trackId bate com a faixa
+// selecionada; Álbum → produtos cujo albumId bate com o álbum.
+// ─────────────────────────────────────────────────────────────
+function rentalPlansFor(kind) {
+  if (kind === 'track') {
+    const track = findTrackByIndex(_rentContext.albumId, _rentContext.trackIndex);
+    const trackId = _rentContext.trackId || (track ? track.id : null);
+    if (!trackId) return [];
+    return (SITE.rentalPlans || []).filter(
+      (p) => p && p.trackId && String(p.trackId) === String(trackId)
+    );
+  }
+  const albumId = _rentContext.albumId;
+  if (!albumId) return [];
+  return (SITE.albumRentalPlans || []).filter(
+    (p) => p && p.albumId && String(p.albumId) === String(albumId)
+  );
+}
 
 // ─────────────────────────────────────────────────────────────
 // BOOT
 // ─────────────────────────────────────────────────────────────
 async function boot() {
+  // P-02 (auditoria 03/12/2026 — "quebrou, não está aparecendo mais nada"):
+  // antes, UM único passo que lançasse exceção (ex.: initPlayer ou
+  // renderDiscography) abortava todo o bloco try — as seções seguintes
+  // nunca renderizavam e a página ficava visualmente vazia. Agora cada
+  // passo roda isolado: o que falhar é registrado, e o restante continua.
+  const failures = [];
+  const safeRun = (label, fn) => {
+    try {
+      fn();
+    } catch (err) {
+      failures.push(label);
+      console.error(`❌ boot: passo "${label}" falhou:`, err);
+    }
+  };
+
   try {
     await Promise.allSettled([loadPublicData(), loadUser()]);
     if (!SITE.content) SITE.content = clone(DEFAULT_CONTENT);
+  } catch (err) {
+    console.error('❌ boot: carga de dados falhou:', err);
+  }
 
-    initPlayer();
-    applyContentToSite();
-    renderDiscography();
-    renderPlaylists();
-    renderArtistHero();
-    renderArtistStats();
-    renderSpotifySections();
-    initCarousels();
-    bindArtistTabs();
-    applyArtistTabFilter(SITE.artistTab || 'todos');
-    updateAuthUI();
-    bindGlobalEvents();
+  safeRun('initPlayer', initPlayer);
+  safeRun('applyContentToSite', applyContentToSite);
+  safeRun('renderDiscography', renderDiscography);
+  safeRun('renderPlaylists', renderPlaylists);
+  safeRun('renderArtistHero', renderArtistHero);
+  safeRun('renderArtistStats', renderArtistStats);
+  safeRun('renderSpotifySections', renderSpotifySections);
+  safeRun('initCarousels', initCarousels);
+  safeRun('bindArtistTabs', bindArtistTabs);
+  safeRun('applyArtistTabFilter', () => applyArtistTabFilter(SITE.artistTab || 'todos'));
+  safeRun('updateAuthUI', updateAuthUI);
+  safeRun('bindGlobalEvents', bindGlobalEvents);
 
-    try {
+  try {
       initRadio({
         isPremium,
         toast,
@@ -148,15 +199,36 @@ async function boot() {
           if (Number.isInteger(idx) && idx >= 0 && idx < playerQueue.length) playerQueueIndex = idx;
         }
       });
-    } catch (err) {
-      console.error('[radio] initRadio falhou:', err);
-    }
-
-    checkAlbumHash();
-    checkRentParam();
-    console.log('✅ site.js pronto');
   } catch (err) {
-    console.error('❌ Falha no boot:', err);
+    console.error('[radio] initRadio falhou:', err);
+  }
+
+  try { checkAlbumHash(); } catch (err) { console.error('❌ boot: checkAlbumHash falhou:', err); }
+  try { checkRentParam(); } catch (err) { console.error('❌ boot: checkRentParam falhou:', err); }
+
+  // P-02: se algum passo do boot falhou, avisa o usuário VISIVELMENTE em
+  // vez de deixar a página parecer vazia/quebrada sem explicação.
+  if (failures.length) showBootFailureNotice(failures);
+  console.log('✅ site.js pronto');
+}
+
+function showBootFailureNotice(labels) {
+  try {
+    if (document.getElementById('bootFailNotice')) return;
+    const banner = document.createElement('div');
+    banner.id = 'bootFailNotice';
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9999;background:#2b1414;color:#eee9e0;border:1px solid #a33;border-radius:10px;padding:0.75rem 1.25rem;font-size:0.85rem;max-width:90vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.4);';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Recarregar';
+    btn.style.cssText = 'margin-left:0.5rem;cursor:pointer;background:var(--accent,#d4af37);color:#0b0a0c;border:0;border-radius:6px;padding:0.25rem 0.6rem;font-weight:600;';
+    btn.addEventListener('click', () => location.reload());
+    banner.appendChild(document.createTextNode(`Parte da página não carregou (${labels.join(', ')}). `));
+    banner.appendChild(btn);
+    document.body.appendChild(banner);
+  } catch (err) {
+    console.error('❌ boot: banner de falha não pôde ser exibido:', err);
   }
 }
 
@@ -242,6 +314,13 @@ async function loadPublicData() {
     SITE.rentalPlans = [];
     SITE.albumRentalPlans = [];
 
+    // P-03 (auditoria 03/12/2026 — "preço por faixa incoerente"):
+    // cada produto de aluguel pertence a UMA faixa OU a um álbum
+    // (rental_products: trackId XOR albumId). Os pools guardam todos os
+    // produtos SEM dedupe por label/duração — faixas diferentes podem ter
+    // preços diferentes para a mesma duração, e o dedupe antigo fazia a
+    // faixa B exibir o preço da faixa A. A filtragem correta por
+    // faixa/álbum acontece em rentalPlansFor(), na abertura do modal.
     if (Array.isArray(json.rentalPlans) && json.rentalPlans.length) {
       const allPlans = json.rentalPlans
         .filter((p) => p && p.id && p.available !== false && Number(p.price) > 0)
@@ -256,23 +335,18 @@ async function loadPublicData() {
           available: true,
           trackId: p.trackId || null,
           albumId: p.albumId || null
-        }));
+        }))
+        .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i);
 
-      const dedupe = (arr) => {
-        const seen = new Set();
-        return arr.filter((p) => {
-          const key = `${p.label}|${p.days}|${p.hours}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      };
-
-      SITE.rentalPlans = dedupe(allPlans.filter((p) => p.trackId));
-      SITE.albumRentalPlans = dedupe(allPlans.filter((p) => p.albumId));
+      SITE.rentalPlans = allPlans.filter((p) => p.trackId);
+      SITE.albumRentalPlans = allPlans.filter((p) => p.albumId);
     }
 
     if (!SITE.rentalPlans.length) {
+      // Sem produtos de faixa no banco: mantém apenas os metadados de
+      // exibição (price 0 / available false). rentalPlansFor() devolve
+      // lista vazia para qualquer faixa, e o modal mostra
+      // "indisponível" — nunca o preço de outra faixa.
       SITE.rentalPlans = RENTAL_PLANS_FALLBACK.map((p) => ({
         ...p,
         price: 0,
@@ -281,14 +355,11 @@ async function loadPublicData() {
         albumId: null
       }));
     }
-    if (!SITE.albumRentalPlans.length) {
-      SITE.albumRentalPlans = SITE.rentalPlans.map((p) => ({
-        ...p,
-        id: `album:${p.id}`,
-        trackId: null,
-        albumId: 'fallback'
-      }));
-    }
+    // P-03: sem fallback fabricado para álbuns. Antes, os planos de faixa
+    // viravam planos de álbum com albumId 'fallback' — que jamais passaria
+    // na validação do backend (payments exige product.albumId === albumId)
+    // e só gerava 404 no checkout. Sem produtos de álbum reais, a aba
+    // "Álbum inteiro" fica desabilitada.
   } catch (err) {
     console.error('[public] falha:', err);
     SITE.content = clone(DEFAULT_CONTENT);
@@ -796,9 +867,9 @@ function renderSpotifySections() {
       lancamentosEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado no banco.</p>';
     } else {
       lancamentosEl.innerHTML = albums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
+            <img src="${esc(safeMediaUrl(a.coverUrl) || 'assets/img/tema.webp')}" alt="${esc(a.title)}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -827,9 +898,9 @@ function renderSpotifySections() {
       albunsRecentesEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado.</p>';
     } else {
       albunsRecentesEl.innerHTML = sortedAlbums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
+            <img src="${esc(safeMediaUrl(a.coverUrl) || 'assets/img/tema.webp')}" alt="${esc(a.title)}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -926,11 +997,15 @@ function renderPlans() {
     }
     priceInfo = priceInfo || {};
     const cents = Number(priceInfo.priceCents) || 0;
-    const interval = priceInfo.interval;
-    const planKind = priceInfo.kind || (p.id === 'premium' || p.id === 'anual' ? p.id : null);
+    // P-04 (auditoria 03/12/2026): a API devolve intervalUnit/intervalCount —
+    // o campo "interval" não existe e o sufixo "/mês"/"/ano" dependia só do
+    // nome do plano. Agora deriva o tipo também do intervalo.
+    const intervalUnit = priceInfo.intervalUnit || priceInfo.interval;
+    const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
+    const planKind = priceInfo.kind || kindFromInterval || (p.id === 'premium' || p.id === 'anual' ? p.id : null);
     const available = priceInfo.available !== false && (p.id === 'free' || cents > 0);
     const priceText = cents > 0 ? formatPrice(cents / 100) : 'R$ 0';
-    const suffixText = planKind === 'premium' || interval === 'month' ? '/mês' : planKind === 'anual' || interval === 'year' ? '/ano' : '';
+    const suffixText = planKind === 'premium' || intervalUnit === 'month' ? '/mês' : planKind === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = SITE.user && (currentPlan === p.id || currentPlan === planKind);
     const isPaidPlan = planKind === 'premium' || planKind === 'anual' || p.id === 'premium' || p.id === 'anual';
     const isManageView = userIsPremium && isPaidPlan;
@@ -1156,7 +1231,9 @@ function openRentModal(albumId, trackIndex) {
   const albumRented = SITE.rentals.some((r) => r.trackKey === `album:${albumId}` && new Date(r.expiresAt).getTime() > Date.now());
   if (albumRented) { toast('Você já alugou este álbum.', '✓'); return; }
   const initialKind = (track && !trackRented) ? 'track' : 'album';
-  _rentContext = { albumId, trackIndex: realIndex, kind: initialKind, planId: null };
+  // P-03: trackId explícito no contexto — rentalPlansFor() filtra os
+  // produtos de aluguel pela faixa/álbum exibidos no modal.
+  _rentContext = { albumId, trackIndex: realIndex, trackId: track ? track.id : null, kind: initialKind, planId: null };
   const titleEl = document.getElementById('rentModalTitle');
   if (titleEl) titleEl.innerHTML = `Alugar <span class="gold">${initialKind === 'track' ? 'faixa' : 'álbum'}</span>`;
   const subEl = document.getElementById('rentModalSub');
@@ -1220,10 +1297,12 @@ function updateRentHeader(kind) {
 function renderRentOptions(kind) {
   const optionsEl = document.getElementById('rentOptions');
   if (!optionsEl) return;
-  const plans = kind === 'track' ? SITE.rentalPlans : SITE.albumRentalPlans;
-  if (!plans.length) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>`; return; }
+  // P-03: apenas os planos do item aberto (faixa ou álbum) — nunca o pool global.
+  const plans = rentalPlansFor(kind);
+  const targetLabel = kind === 'track' ? 'para esta faixa' : 'para este álbum';
+  if (!plans.length) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel indisponível ${targetLabel}. Considere assinar o Premium.</p>`; return; }
   const hasAny = plans.some((p) => p.available);
-  if (!hasAny) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>`; return; }
+  if (!hasAny) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível ${targetLabel}.</p>`; return; }
   if (!_rentContext.planId || !plans.find((p) => p.id === _rentContext.planId)) {
     const popular = plans.find((p) => p.popular) || plans.find((p) => p.days === 3) || plans[0];
     _rentContext.planId = popular?.id || null;
@@ -1232,7 +1311,10 @@ function renderRentOptions(kind) {
     const disabled = !p.available;
     const selected = p.id === _rentContext.planId;
     const priceText = p.available ? esc(formatPrice(p.price)) : '<span style="color:var(--text-dim);font-size:0.85rem;">Indisponível</span>';
-    const showPopular = p.popular || (p.days === 3);
+    // Tag "Mais popular" só quando o produto está marcado como popular no
+    // banco — antes, qualquer plano de 3 dias ganhava a tag (múltiplas
+    // tags incoerentes no mesmo modal).
+    const showPopular = p.popular === true;
     return `<label class="rent-option ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}" data-plan="${esc(p.id)}" ${disabled ? 'style="opacity:0.5;cursor:not-allowed;"' : ''}><input type="radio" name="rent-plan" value="${esc(p.id)}" ${selected ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><span class="rent-option-label">${esc(p.label)}</span><span class="rent-option-sub">Acesso por ${p.days} dia${p.days > 1 ? 's' : ''}</span></span><span class="rent-option-price">${priceText}</span>${showPopular && p.available ? '<span class="popular-tag">Mais popular</span>' : ''}</label>`;
   }).join('');
   optionsEl.querySelectorAll('input[name="rent-plan"]:not(:disabled)').forEach((radio) => {
@@ -1273,7 +1355,10 @@ async function confirmRent(e) {
   const errEl = document.getElementById('rentError');
   if (!SITE.user) { closeModal('rentModal'); toast('Entre na sua conta para alugar.', 'ℹ'); openModal('loginModal'); return; }
   if (!_rentContext.albumId || !_rentContext.planId) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
-  const plans = _rentContext.kind === 'track' ? SITE.rentalPlans : SITE.albumRentalPlans;
+  // P-03: busca o plano selecionado APENAS entre os planos do item aberto
+  // — evita enviar ao backend um planId de outra faixa (que resultaria em
+  // 404 "Produto de aluguel não encontrado para este item").
+  const plans = rentalPlansFor(_rentContext.kind);
   const selected = plans.find((p) => p.id === _rentContext.planId);
   if (!selected || !selected.available) { if (errEl) errEl.textContent = 'Período indisponível. Escolha outro.'; return; }
   const fingerprint = `${SITE.user.id || SITE.user.email || 'user'}:${_rentContext.albumId}:${_rentContext.kind}:${_rentContext.trackIndex ?? 'album'}:${_rentContext.planId}`;
@@ -1430,7 +1515,7 @@ function bindGlobalEvents() {
       }
       case 'open-player': { if (e.target.closest('button')) break; openExpandedPlayer(actionEl.dataset.album, actionEl.dataset.trackId || Number(actionEl.dataset.trackIndex)); break; }
       case 'open-rent': { e.preventDefault(); e.stopPropagation(); openRentModal(actionEl.dataset.album, Number(actionEl.dataset.trackIndex)); break; }
-      case 'open-plans': { e.preventDefault(); e.stopPropagation(); openModal('plansModal'); break; }
+      case 'open-plans': { e.preventDefault(); e.stopPropagation(); closeModal('rentModal'); openModal('plansModal'); break; }
       case 'play-queue': {
         const idx = Number(actionEl.dataset.queueIndex);
         if (!Number.isInteger(idx) || !playerQueue[idx]) break;
@@ -1712,7 +1797,11 @@ function openRadioModalUI() {
       : 'Toda a discografia em ordem aleatória; ao terminar, recomeça do início — sem parar.'}</p>`;
 
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
-    const ok = openRadioModal();
+    // M-5 (auditoria 03/12/2026): startPlayback:false — o play inline no
+    // player oculto do index era abortado pela navegação (e o player
+    // re-embaralha a fila sozinho em /player.html?radio=true). Aqui só
+    // validamos premium e persistimos a fila; quem toca é o player.
+    const ok = openRadioModal({ startPlayback: false });
     if (!ok) { closeModal('radioModal'); return; }
     // O index não tem player visível — a barra fixa foi aposentada
     // (style.css: .player { display:none !important }) e toda reprodução
