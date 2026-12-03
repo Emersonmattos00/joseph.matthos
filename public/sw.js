@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v25'; // BUMP: modais de Alugar/Assinar no player + deep-link ?rent no site
+const CACHE_VERSION = 'jm-v26'; // BUMP: preço por faixa corrigido (P-03) + boot resiliente (P-02) + sufixos de plano (P-04)
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -155,8 +155,11 @@ async function handleNavigation(req) {
 
     return res;
   } catch {
+    // M-4 (auditoria 03/12/2026): ignoreSearch — o HTML pede "js/site.js?v=1002"
+    // e o precache guarda "/js/site.js"; sem ignoreSearch o match falhava e o
+    // modo offline quebrava. Mesma chave para o fallback de navegação.
     const cached =
-      (await caches.match(req)) ||
+      (await caches.match(req, { ignoreSearch: true })) ||
       (await caches.match('/offline.html'));
 
     if (cached) return cached;
@@ -183,7 +186,9 @@ async function handleAdminAsset(req) {
 }
 
 async function handleAsset(req) {
-  const cached = await caches.match(req);
+  // M-4: ignoreSearch faz "/js/site.js?v=1002" casar com o precache
+  // "/js/site.js" (assets estáticos do próprio domínio — seguro).
+  const cached = await caches.match(req, { ignoreSearch: true });
 
   if (cached) {
     if (navigator.onLine) {
