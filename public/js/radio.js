@@ -211,7 +211,7 @@ function normalizeTrack(track) {
    ABRIR RÁDIO
    ============================================================ */
 
-export function openRadioModal() {
+export function openRadioModal(options = {}) {
   if (_radioOpening) return false;
 
   const deps = _deps;
@@ -220,6 +220,13 @@ export function openRadioModal() {
     console.error('[radio] Rádio não inicializada.');
     return false;
   }
+
+  // M-5 (auditoria 03/12/2026): startPlayback=false — usado pela UI do
+  // modal no index, que navega para /player.html?radio=true logo em seguida.
+  // Nesse fluxo, iniciar o player oculto do index era puro desperdício:
+  // request de stream abortado pela navegação e o player re-embaralha a
+  // própria fila (startRadio não consome a fila persistida aqui).
+  const startPlayback = options.startPlayback !== false;
 
   try {
     _radioOpening = true;
@@ -302,6 +309,13 @@ export function openRadioModal() {
       storageSet(RADIO_STORAGE.queue, JSON.stringify(playerQueue));
       storageSet(RADIO_STORAGE.index, '0');
       storageSet(RADIO_STORAGE.active, 'true');
+
+      // M-5: com startPlayback=false (modal do index → navegação),
+      // apenas persiste a fila e marca ativo — SEM tocar aqui.
+      if (!startPlayback) {
+        _radioOpening = false;
+        return true;
+      }
 
       const first = playerQueue[0];
 
