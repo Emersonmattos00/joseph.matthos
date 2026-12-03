@@ -27,19 +27,38 @@ services:
       - key: ALLOWED_ORIGINS
         value: https://josephmatthos.onrender.com
 
-      # ── Backblaze B2 (Armazenamento) ──
-      - key: B2_KEY_ID
+      # S-04a (auditoria 03/12/2026): no Render, o IP real do cliente chega
+      # pelo proxy. Sem isso, TODAS as requisições compartilham o IP do
+      # proxy no rate limiting (lockout coletivo). x-real-ip ausente →
+      # fallback seguro para o IP do socket.
+      - key: TRUST_X_REAL_IP
+        value: "true"
+
+      # URL base para callbacks de pagamento e e-mails (obrigatória no
+      # backend autônomo — resolveBaseUrl prioriza APP_URL).
+      - key: APP_URL
         sync: false
-      - key: B2_APPLICATION_KEY
+
+      # ── Cloudflare R2 (armazenamento de mídia) ──
+      # A stack migrou de Backblaze B2 para R2 (api/_storage.js usa R2_*).
+      - key: R2_ACCOUNT_ID
         sync: false
-      - key: B2_AUDIO_BUCKET
-        value: josephmatthos
-      - key: B2_IMAGE_BUCKET
-        value: joseph.matthos
-      - key: B2_REGION
-        value: us-east-005
-      - key: B2_ENDPOINT
-        value: https://s3.us-east-005.backblazeb2.com
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_PUBLIC_BUCKET
+        sync: false
+      - key: R2_PRIVATE_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+
+      # ── Resend (e-mails transacionais) ──
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
 
       # ── Upstash Redis (Rate Limit e Cache) ──
       - key: UPSTASH_REDIS_REST_URL
