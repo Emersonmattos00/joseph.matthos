@@ -208,11 +208,15 @@ function clientIp(req) {
   if (!req || typeof req !== 'object') return '';
   const headers = req.headers || {};
 
-  // S-04: x-real-ip só é confiável quando a plataforma garante a origem
-  // (Vercel sobrescreve; Render não — exigir opt-in TRUST_X_REAL_IP=true)
-  const trustedProxyHeader = process.env.TRUST_X_REAL_IP === 'true'
-    ? (headers['x-real-ip'] || headers['x-vercel-forwarded-for'])
-    : headers['x-vercel-forwarded-for'];
+  // S-04a (auditoria 03/12/2026): x-vercel-forwarded-for só é confiável na
+  // própria Vercel (que define VERCEL=1 e sobrescreve o header). Em outras
+  // plataformas (ex.: Render), o header é controlado pelo CLIENTE — confiar
+  // nele sem condição permite bypass de TODOS os rate limits (IP fictício
+  // por requisição).
+  const onVercel = process.env.VERCEL === '1' || process.env.VERCEL === 'true';
+  const trustedProxyHeader = onVercel
+    ? headers['x-vercel-forwarded-for']
+    : (process.env.TRUST_X_REAL_IP === 'true' ? headers['x-real-ip'] : undefined);
   if (trustedProxyHeader) {
     const candidate = String(trustedProxyHeader).split(',')[0].trim();
     if (isIP(candidate)) return candidate.slice(0, 128);
@@ -463,9 +467,15 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     const now = Date.now();
     const windowStart = now - windowMs;
 
+    // S-08 (auditoria 03/12/2026): guardamos o membro adicionado; se a
+    // requisição for BLOQUEADA, ele é removido logo abaixo — tentativas
+    // rejeitadas não consomem a janela (antes, um atacante podia renovar
+    // um lockout de e-mail/IP indefinidamente só repetindo o spam).
+    const member = `${now}:${crypto.randomBytes(8).toString('hex')}`;
+
     const multi = redis.multi();
     multi.zremrangebyscore(key, 0, windowStart);
-    multi.zadd(key, { score: now, member: `${now}:${crypto.randomBytes(8).toString('hex')}` });
+    multi.zadd(key, { score: now, member });
     multi.zcard(key);
     multi.expire(key, Math.ceil(windowMs / 1000));
 
@@ -480,6 +490,7 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     }
 
     if (count > max) {
+      try { await redis.zrem(key, member); } catch { /* best-effort */ }
       const oldest = await redis.zrange(key, 0, 0, { withScores: true });
       let retryAfterMs = windowMs;
       if (Array.isArray(oldest) && oldest[0]) {
