@@ -1638,6 +1638,30 @@ function planKindFromName(name, planId) {
   return planId === 'premium' || planId === 'anual' ? planId : null;
 }
 
+// M-1 (auditoria 03/12/2026): replica a idempotência do site.js — uma chave
+// por tentativa (fingerprint usuário+item+plano, TTL 15 min em sessionStorage)
+// evita criar um SEGUNDO pedido PENDING quando o fetch falha e o usuário
+// reenvia o clique.
+function getCheckoutAttemptKeyPlayer(scope, fingerprint) {
+  const storageKey = `jm:checkout:${scope}:${fingerprint}`;
+  const now = Date.now();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+    if (saved && typeof saved.key === 'string' && Number(saved.createdAt) > now - 15 * 60 * 1000) {
+      return saved.key;
+    }
+  } catch {}
+  const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `jm-${now}-${Math.random().toString(36).slice(2, 14)}`;
+  try { sessionStorage.setItem(storageKey, JSON.stringify({ key, createdAt: now })); } catch {}
+  return key;
+}
+
+function clearCheckoutAttemptKeyPlayer(scope, fingerprint) {
+  try { sessionStorage.removeItem(`jm:checkout:${scope}:${fingerprint}`); } catch {}
+}
+
 function buildPriceMapFromCatalog(catalog) {
   const priceById = {};
   const plans = Array.isArray(catalog?.plans) ? catalog.plans : [];
@@ -1711,11 +1735,17 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
     }
     info = info || {};
     const planKind = info.kind || (def.id === 'premium' || def.id === 'anual' ? def.id : null);
-    const isPaid = planKind === 'premium' || planKind === 'anual' || def.id === 'premium' || def.id === 'anual';
+    // M-6 (auditoria 03/12/2026): a API devolve intervalUnit — o campo
+    // "interval" não existe; sem isso, planos com nome neutro ficavam sem
+    // sufixo "/mês"/"/ano".
+    const intervalUnit = info.intervalUnit || info.interval;
+    const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
+    const planKindResolved = planKind || kindFromInterval;
+    const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
     const cents = Number(info.priceCents) || 0;
     const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
     const priceText = cents > 0 ? formatBRL(cents / 100) : 'R$ 0';
-    const suffix = planKind === 'premium' || info.interval === 'month' ? '/mês' : planKind === 'anual' || info.interval === 'year' ? '/ano' : '';
+    const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
     const features = Array.isArray(def.features) ? def.features : [];
     let cta = def.cta || (isPaid ? 'Assinar' : 'Começar grátis');
@@ -1775,6 +1805,9 @@ async function subscribeFromPlayer(planId) {
   if (planInfo && planInfo.available === false) { showToast('Pagamento indisponível para este plano.'); return; }
   const planKind = planInfo ? planKindFromName(planInfo.name, planInfo.id) : (planId === 'premium' || planId === 'anual' ? planId : null);
   if (user.plan === backendPlanId || (planKind && user.plan === planKind)) { showToast('Você já tem uma assinatura ativa.'); return; }
+  // M-1: chave de idempotência por tentativa (usuário+plano).
+  const subFingerprint = `${user.id || user.email || 'user'}:${backendPlanId}`;
+  const idempotencyKey = getCheckoutAttemptKeyPlayer('subscription', subFingerprint);
   _subInFlight = true;
   try {
     showToast('Abrindo checkout seguro…');
@@ -1782,7 +1815,7 @@ async function subscribeFromPlayer(planId) {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: backendPlanId })
+      body: JSON.stringify({ plan: backendPlanId, idempotencyKey })
     });
     const data = await res.json().catch(() => null);
     if (res.status === 401) {
@@ -1792,12 +1825,17 @@ async function subscribeFromPlayer(planId) {
     }
     if (res.status === 409) { showToast((data && data.error) || 'Você já tem uma assinatura ativa.'); return; }
     if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
+        clearCheckoutAttemptKeyPlayer('subscription', subFingerprint);
+      }
       showToast((data && data.error) || 'Pagamento indisponível.');
       return;
     }
     window.location.assign(data.checkoutUrl);
   } catch (err) {
     console.error('[player] subscribe:', err);
+    // Mantém a chave em falha de rede: a próxima tentativa pode recuperar
+    // o checkout caso o servidor tenha concluído a criação.
     showToast('Gateway de pagamento indisponível.');
   } finally {
     _subInFlight = false;
@@ -1940,6 +1978,9 @@ async function confirmRentFromPlayer() {
   const plans = kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
   const selected = plans.find((p) => p.id === _rentState.planId);
   if (!selected) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
+  // M-1: chave de idempotência por tentativa (usuário+item+plano).
+  const rentFingerprint = `${user.id || user.email || 'user'}:${t.albumId || 'no-album'}:${kind}:${t.trackNumber ?? 'album'}:${selected.id}`;
+  const idempotencyKey = getCheckoutAttemptKeyPlayer('rental', rentFingerprint);
   _rentState.inFlight = true;
   const btn = document.getElementById('rentConfirmBtnPlayer');
   if (btn) { btn.disabled = true; btn.textContent = 'Abrindo checkout…'; }
@@ -1952,7 +1993,8 @@ async function confirmRentFromPlayer() {
         albumId: t.albumId,
         trackIndex: kind === 'track' ? t.trackNumber : null,
         planId: selected.id,
-        kind
+        kind,
+        idempotencyKey
       })
     });
     const data = await res.json().catch(() => null);
@@ -1963,6 +2005,9 @@ async function confirmRentFromPlayer() {
       return;
     }
     if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
+        clearCheckoutAttemptKeyPlayer('rental', rentFingerprint);
+      }
       if (errEl) errEl.textContent = (data && data.error) || 'Não foi possível iniciar o pagamento.';
       return;
     }
