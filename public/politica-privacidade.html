@@ -466,6 +466,7 @@
       <ul>
         <li><strong>Vercel (hospedagem e APIs):</strong> executa a plataforma e processa logs de acesso para operação do site;</li>
         <li><strong>Neon (banco de dados PostgreSQL gerenciado):</strong> processa dados de conta, assinaturas, aluguéis e metadados;</li>
+        <li><strong>Upstash (Redis gerenciado):</strong> armazena, por curto período, contadores de controle de taxa (rate limiting) construídos a partir de <em>hashes</em> de IP, e-mail ou identificador de conta, para proteger endpoints sensíveis (login, cadastro, pagamento) contra abuso; não armazena conteúdo pessoal nem histórico de navegação;</li>
         <li><strong>Cloudflare (armazenamento e CDN):</strong> armazena arquivos de áudio, prévias e imagens (Cloudflare R2) e os distribui pela CDN, incluindo <code>cdn.josephmatthos.com.br</code>; também entrega ícones via cdnjs (Font Awesome);</li>
         <li><strong>Mercado Pago (pagamentos):</strong> atua como controlador independente dos dados de pagamento. Recomendamos ler a <a href="https://www.mercadopago.com.br/privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade do Mercado Pago</a>;</li>
         <li><strong>Resend (e-mails transacionais):</strong> entrega as confirmações de aluguel e de ativação de assinatura; recebe o seu endereço de e-mail como destinatário da mensagem;</li>
@@ -485,6 +486,7 @@
       <ul>
         <li><strong>Vercel</strong> — hospedagem e APIs;</li>
         <li><strong>Neon</strong> — banco de dados PostgreSQL gerenciado;</li>
+        <li><strong>Upstash</strong> — Redis gerenciado para controle de taxa (rate limiting) com identificadores pseudonimizados;</li>
         <li><strong>Cloudflare</strong> — armazenamento de arquivos (R2) e CDN de mídia e ícones;</li>
         <li><strong>Resend</strong> — entrega de e-mails transacionais;</li>
         <li><strong>Google</strong> — AdSense e Fonts.</li>
