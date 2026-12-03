@@ -898,6 +898,40 @@ async function handleRefresh(req, res) {
 
   if (row.revokedAt) {
     const reason = row.replacedAt ? 'REFRESH_RACE' : 'REFRESH_REVOKED';
+
+    // S-03 (auditoria 03/12/2026): reuso de token JÁ REVOGADO sem replacement
+    // é sinal clássico de roubo de cookie. Kill da família: revoga TODOS os
+    // refresh tokens do usuário e bumpa a sessionVersion (access tokens de
+    // 15 min morrem na próxima requisição). REFRESH_RACE (replacedAt
+    // definido há instantes, duas abas concorrentes) continua 401 suave —
+    // revogar a família aqui derrubaria sessões legítimas.
+    if (reason === 'REFRESH_REVOKED') {
+      try {
+        await db.transaction(async (tx) => {
+          await acquireUserLock(tx, row.userId);
+
+          await tx.update(refreshTokens)
+            .set({ revokedAt: new Date().toISOString() })
+            .where(and(
+              eq(refreshTokens.userId, row.userId),
+              isNull(refreshTokens.revokedAt)
+            ));
+
+          await tx.update(users)
+            .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
+            .where(eq(users.id, row.userId));
+        });
+        clearAuthCookies(res);
+        audit?.('auth.refresh.family_revoked', {
+          userId: row.userId,
+          ip,
+          success: false,
+        });
+      } catch (err) {
+        console.error('[auth][refresh] falha ao revogar família:', err.code || err.message);
+      }
+    }
+
     audit?.('auth.refresh.rejected', {
       reason,
       userId: row.userId,
