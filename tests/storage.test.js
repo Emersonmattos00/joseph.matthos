@@ -51,17 +51,21 @@ describe('R2 storage configuration', () => {
     vi.stubEnv('R2_PUBLIC_BASE_URL', '');
 
     const storage = freshStorage();
-    expect(() => storage.getPublicR2Config()).toThrow('R2_PUBLIC_BASE_URL');
+    // PC-01: getPublicR2Config() NÃO lança com envs quebradas (não depende
+    // mais de getStorageConfig). A validação de configuração acontece nas
+    // funções que realmente usam credenciais — getPrefixForKind é a porta
+    // síncrona exportada para getStorageConfig().
+    expect(() => storage.getPrefixForKind('image')).toThrow('R2_PUBLIC_BASE_URL');
   });
 
   it('rejeita accountId fora do formato 32-hex e buckets idênticos', () => {
     setR2Env({ accountId: 'not-hex' });
     let storage = freshStorage();
-    expect(() => storage.getPublicR2Config()).toThrow('R2_ACCOUNT_ID inválido');
+    expect(() => storage.getPrefixForKind('image')).toThrow('R2_ACCOUNT_ID inválido');
 
     setR2Env({ publicBucket: 'same-bucket', privateBucket: 'same-bucket' });
     storage = freshStorage();
-    expect(() => storage.getPublicR2Config()).toThrow('diferentes');
+    expect(() => storage.getPrefixForKind('image')).toThrow('diferentes');
   });
 
   it('rejeita prefixos duplicados e o prefixo reservado "_quarantine"', () => {
@@ -69,12 +73,12 @@ describe('R2 storage configuration', () => {
     vi.stubEnv('R2_PREFIX_IMAGE', 'audio');
     vi.stubEnv('R2_PREFIX_AUDIO', 'audio');
     let storage = freshStorage();
-    expect(() => storage.getPublicR2Config()).toThrow('distintos');
+    expect(() => storage.getPrefixForKind('image')).toThrow('distintos');
 
     vi.stubEnv('R2_PREFIX_IMAGE', 'images');
     vi.stubEnv('R2_PREFIX_AUDIO', '_quarantine');
     storage = freshStorage();
-    expect(() => storage.getPublicR2Config()).toThrow('_quarantine');
+    expect(() => storage.getPrefixForKind('image')).toThrow('_quarantine');
   });
 
   it('getPublicR2Config expõe só o necessário ao frontend', () => {
