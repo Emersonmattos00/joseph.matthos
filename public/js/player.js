@@ -1,4 +1,4 @@
-// js/player.js — v33.6 (Curtida apenas no miniplayer)
+https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev/premium/mentalidadedeourov5/a-quest%C3%A3o-e-full.mp3// js/player.js — v33.6 (Curtida apenas no miniplayer)
 'use strict';
 
 const DEFAULT_COVER = '/assets/img/tema.webp';
@@ -1586,7 +1586,7 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
       ? ``
-      : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
+      : '';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
     if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
