@@ -129,22 +129,75 @@ function rentalPlansFor(kind) {
 // ─────────────────────────────────────────────────────────────
 // BOOT
 // ─────────────────────────────────────────────────────────────
+// PERF (04/12/2026 — "delays na página principal e em outras áreas"):
+// antes, o boot ESPERAVA /api/public (banco Neon remoto + 5 queries) antes de
+// desenhar qualquer seção — em cold start o usuário ficava segundos vendo a
+// página vazia. Agora:
+//   1. O último catálogo conhecido é salvo em sessionStorage a cada carga
+//      bem-sucedida (snapshot local);
+//   2. No boot, o snapshot é aplicado ANTES da rede → pintura instantânea;
+//   3. /api/public é buscado em segundo plano (agora com queries paralelas e
+//      micro-cache no servidor) e as seções são re-renderizadas com dados
+//      frescos logo em seguida.
+// Todas as funções de render são idempotentes (innerHTML overwrite + guards
+// dataset.bound/carouselInit), então a dupla passada é segura.
+const CATALOG_SNAPSHOT_KEY = 'jm.public.snapshot.v1';
+const CATALOG_SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024; // 2MB — abaixo do limite do sessionStorage
+
+function saveCatalogSnapshot(json) {
+  try {
+    if (!json || json.ok !== true) return;
+    const payload = JSON.stringify({ savedAt: Date.now(), json });
+    if (payload.length > CATALOG_SNAPSHOT_MAX_BYTES) return;
+    sessionStorage.setItem(CATALOG_SNAPSHOT_KEY, payload);
+  } catch { /* quota/Safari privado — segue sem snapshot */ }
+}
+
+function hydrateCatalogSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(CATALOG_SNAPSHOT_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    const json = parsed && parsed.json;
+    if (!json || json.ok !== true) return false;
+    applyPublicJson(json);
+    SITE._catalogHydrated = true;
+    const ageSec = Math.max(0, Math.round((Date.now() - (parsed.savedAt || 0)) / 1000));
+    console.log(`⚡ catálogo pintado do snapshot local (idade: ${ageSec}s)`);
+    return true;
+  } catch { return false; }
+}
+
 async function boot() {
   // P-02 (auditoria 03/12/2026 — "quebrou, não está aparecendo mais nada"):
-  // antes, UM único passo que lançasse exceção (ex.: initPlayer ou
-  // renderDiscography) abortava todo o bloco try — as seções seguintes
-  // nunca renderizavam e a página ficava visualmente vazia. Agora cada
-  // passo roda isolado: o que falhar é registrado, e o restante continua.
-  const failures = [];
-  const safeRun = (label, fn) => {
+  // cada passo roda isolado: o que falhar é registrado, e o restante continua.
+  let failures = [];
+  const safeRun = (label, fn, sink) => {
     try {
       fn();
     } catch (err) {
-      failures.push(label);
+      (sink || failures).push(label);
       console.error(`❌ boot: passo "${label}" falhou:`, err);
     }
   };
 
+  const runCatalogSteps = (sink) => {
+    safeRun('applyContentToSite', applyContentToSite, sink);
+    safeRun('renderDiscography', renderDiscography, sink);
+    safeRun('renderPlaylists', renderPlaylists, sink);
+    safeRun('renderArtistHero', renderArtistHero, sink);
+    safeRun('renderArtistStats', renderArtistStats, sink);
+    safeRun('renderSpotifySections', renderSpotifySections, sink);
+    safeRun('initCarousels', initCarousels, sink);
+    safeRun('bindArtistTabs', bindArtistTabs, sink);
+    safeRun('applyArtistTabFilter', () => applyArtistTabFilter(SITE.artistTab || 'todos'), sink);
+  };
+
+  // 1) Pintura imediata com o último catálogo conhecido (sem esperar rede).
+  const hydrated = hydrateCatalogSnapshot();
+  if (hydrated) runCatalogSteps([]); // falhas aqui são descartáveis — a passada fresca abaixo decide o aviso
+
+  // 2) Dados frescos (usuário + catálogo) em paralelo, em segundo plano.
   try {
     await Promise.allSettled([loadPublicData(), loadUser()]);
     if (!SITE.content) SITE.content = clone(DEFAULT_CONTENT);
@@ -152,18 +205,13 @@ async function boot() {
     console.error('❌ boot: carga de dados falhou:', err);
   }
 
+  // 3) Render definitivo com os dados que chegaram (ou com o snapshot,
+  //    se a rede falhou — nunca deixa a página vazia por causa da API).
+  failures = [];
   safeRun('initPlayer', initPlayer);
-  safeRun('applyContentToSite', applyContentToSite);
-  safeRun('renderDiscography', renderDiscography);
-  safeRun('renderPlaylists', renderPlaylists);
-  safeRun('renderArtistHero', renderArtistHero);
-  safeRun('renderArtistStats', renderArtistStats);
-  safeRun('renderSpotifySections', renderSpotifySections);
-  safeRun('initCarousels', initCarousels);
-  safeRun('bindArtistTabs', bindArtistTabs);
-  safeRun('applyArtistTabFilter', () => applyArtistTabFilter(SITE.artistTab || 'todos'));
+  runCatalogSteps(failures);
   safeRun('updateAuthUI', updateAuthUI);
-  safeRun('bindGlobalEvents', bindGlobalEvents);
+  if (!hydrated) safeRun('bindGlobalEvents', bindGlobalEvents);
 
   try {
       initRadio({
@@ -253,12 +301,108 @@ function deepMerge(target, source) {
 // ─────────────────────────────────────────────────────────────
 // FETCH
 // ─────────────────────────────────────────────────────────────
+// PERF: aplica o payload de /api/public no estado SITE (usado pelo boot para
+// pintura instantânea via snapshot e pela carga em segundo plano).
+function applyPublicJson(json) {
+  SITE.content = json.content && typeof json.content === 'object'
+    ? deepMerge(clone(DEFAULT_CONTENT), json.content)
+    : clone(DEFAULT_CONTENT);
+
+  SITE.albums = Array.isArray(json.albums) ? json.albums : [];
+  console.log('🔥 Álbuns carregados:', SITE.albums.length);
+
+  SITE.tracks = {};
+  if (Array.isArray(json.tracks)) {
+    for (const t of json.tracks) {
+      if (!t) continue;
+      if (t.id) SITE.tracks[t.id] = t;
+      if (t.albumId && t.trackNumber != null) {
+        SITE.tracks[`${t.albumId}:${t.trackNumber}`] = t;
+      }
+    }
+  }
+
+  SITE.plans = {};
+  if (Array.isArray(json.plans)) {
+    for (const p of json.plans) {
+      if (!p || !p.id) continue;
+      const nameLower = String(p.name || '').toLowerCase();
+      let kind = null;
+      if (nameLower.includes('anual') || nameLower.includes('annual') || nameLower.includes('ano')) {
+        kind = 'anual';
+      } else if (nameLower.includes('mensal') || nameLower.includes('monthly') || nameLower.includes('mês') || nameLower.includes('mes') || nameLower.includes('premium') || nameLower.includes('pro')) {
+        kind = 'premium';
+      }
+
+      SITE.plans[p.id] = {
+        ...p,
+        kind,
+        priceCents: Number(p.priceCents) || 0,
+        available: p.available !== false && (kind === null || Number(p.priceCents) > 0)
+      };
+    }
+  }
+
+  SITE.rentalPlans = [];
+  SITE.albumRentalPlans = [];
+
+  // P-03 (auditoria 03/12/2026 — "preço por faixa incoerente"):
+  // cada produto de aluguel pertence a UMA faixa OU a um álbum
+  // (rental_products: trackId XOR albumId). Os pools guardam todos os
+  // produtos SEM dedupe por label/duração — faixas diferentes podem ter
+  // preços diferentes para a mesma duração, e o dedupe antigo fazia a
+  // faixa B exibir o preço da faixa A. A filtragem correta por
+  // faixa/álbum acontece em rentalPlansFor(), na abertura do modal.
+  if (Array.isArray(json.rentalPlans) && json.rentalPlans.length) {
+    const allPlans = json.rentalPlans
+      .filter((p) => p && p.id && p.available !== false && Number(p.price) > 0)
+      .map((p) => ({
+        id: String(p.id),
+        label: String(p.label || p.id),
+        days: Number(p.days) || 1,
+        hours: Number(p.hours) || 0,
+        price: Number(p.price) || 0,
+        priceCents: Number(p.priceCents) || Math.round((Number(p.price) || 0) * 100),
+        popular: !!p.popular,
+        available: true,
+        trackId: p.trackId || null,
+        albumId: p.albumId || null
+      }))
+      .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i);
+
+    SITE.rentalPlans = allPlans.filter((p) => p.trackId);
+    SITE.albumRentalPlans = allPlans.filter((p) => p.albumId);
+  }
+
+  if (!SITE.rentalPlans.length) {
+    // Sem produtos de faixa no banco: mantém apenas os metadados de
+    // exibição (price 0 / available false). rentalPlansFor() devolve
+    // lista vazia para qualquer faixa, e o modal mostra
+    // "indisponível" — nunca o preço de outra faixa.
+    SITE.rentalPlans = RENTAL_PLANS_FALLBACK.map((p) => ({
+      ...p,
+      price: 0,
+      available: false,
+      trackId: null,
+      albumId: null
+    }));
+  }
+  // P-03: sem fallback fabricado para álbuns. Antes, os planos de faixa
+  // viravam planos de álbum com albumId 'fallback' — que jamais passaria
+  // na validação do backend (payments exige product.albumId === albumId)
+  // e só gerava 404 no checkout. Sem produtos de álbum reais, a aba
+  // "Álbum inteiro" fica desabilitada.
+}
+
 async function loadPublicData() {
   try {
-    const response = await fetch(`/api/public?t=${Date.now()}`, {
+    // PERF (04/12/2026): sem "?t=Date.now()" e sem cache:'no-store' — o
+    // cache-buster forçava uma ida completa ao banco a CADA visita. A API
+    // agora define Cache-Control público curto + micro-cache no servidor,
+    // e o snapshot em sessionStorage cobre a pintura instantânea.
+    const response = await fetch('/api/public', {
       method: 'GET',
       credentials: 'same-origin',
-      cache: 'no-store',
       headers: { Accept: 'application/json' }
     });
 
@@ -272,96 +416,18 @@ async function loadPublicData() {
       throw new Error(json?.error || 'Resposta inválida da API pública.');
     }
 
-    SITE.content = json.content && typeof json.content === 'object'
-      ? deepMerge(clone(DEFAULT_CONTENT), json.content)
-      : clone(DEFAULT_CONTENT);
-
-    SITE.albums = Array.isArray(json.albums) ? json.albums : [];
-    console.log('🔥 Álbuns carregados:', SITE.albums.length);
-
-    SITE.tracks = {};
-    if (Array.isArray(json.tracks)) {
-      for (const t of json.tracks) {
-        if (!t) continue;
-        if (t.id) SITE.tracks[t.id] = t;
-        if (t.albumId && t.trackNumber != null) {
-          SITE.tracks[`${t.albumId}:${t.trackNumber}`] = t;
-        }
-      }
-    }
-
-    SITE.plans = {};
-    if (Array.isArray(json.plans)) {
-      for (const p of json.plans) {
-        if (!p || !p.id) continue;
-        const nameLower = String(p.name || '').toLowerCase();
-        let kind = null;
-        if (nameLower.includes('anual') || nameLower.includes('annual') || nameLower.includes('ano')) {
-          kind = 'anual';
-        } else if (nameLower.includes('mensal') || nameLower.includes('monthly') || nameLower.includes('mês') || nameLower.includes('mes') || nameLower.includes('premium') || nameLower.includes('pro')) {
-          kind = 'premium';
-        }
-
-        SITE.plans[p.id] = {
-          ...p,
-          kind,
-          priceCents: Number(p.priceCents) || 0,
-          available: p.available !== false && (kind === null || Number(p.priceCents) > 0)
-        };
-      }
-    }
-
-    SITE.rentalPlans = [];
-    SITE.albumRentalPlans = [];
-
-    // P-03 (auditoria 03/12/2026 — "preço por faixa incoerente"):
-    // cada produto de aluguel pertence a UMA faixa OU a um álbum
-    // (rental_products: trackId XOR albumId). Os pools guardam todos os
-    // produtos SEM dedupe por label/duração — faixas diferentes podem ter
-    // preços diferentes para a mesma duração, e o dedupe antigo fazia a
-    // faixa B exibir o preço da faixa A. A filtragem correta por
-    // faixa/álbum acontece em rentalPlansFor(), na abertura do modal.
-    if (Array.isArray(json.rentalPlans) && json.rentalPlans.length) {
-      const allPlans = json.rentalPlans
-        .filter((p) => p && p.id && p.available !== false && Number(p.price) > 0)
-        .map((p) => ({
-          id: String(p.id),
-          label: String(p.label || p.id),
-          days: Number(p.days) || 1,
-          hours: Number(p.hours) || 0,
-          price: Number(p.price) || 0,
-          priceCents: Number(p.priceCents) || Math.round((Number(p.price) || 0) * 100),
-          popular: !!p.popular,
-          available: true,
-          trackId: p.trackId || null,
-          albumId: p.albumId || null
-        }))
-        .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i);
-
-      SITE.rentalPlans = allPlans.filter((p) => p.trackId);
-      SITE.albumRentalPlans = allPlans.filter((p) => p.albumId);
-    }
-
-    if (!SITE.rentalPlans.length) {
-      // Sem produtos de faixa no banco: mantém apenas os metadados de
-      // exibição (price 0 / available false). rentalPlansFor() devolve
-      // lista vazia para qualquer faixa, e o modal mostra
-      // "indisponível" — nunca o preço de outra faixa.
-      SITE.rentalPlans = RENTAL_PLANS_FALLBACK.map((p) => ({
-        ...p,
-        price: 0,
-        available: false,
-        trackId: null,
-        albumId: null
-      }));
-    }
-    // P-03: sem fallback fabricado para álbuns. Antes, os planos de faixa
-    // viravam planos de álbum com albumId 'fallback' — que jamais passaria
-    // na validação do backend (payments exige product.albumId === albumId)
-    // e só gerava 404 no checkout. Sem produtos de álbum reais, a aba
-    // "Álbum inteiro" fica desabilitada.
+    applyPublicJson(json);
+    SITE._catalogHydrated = false;
+    saveCatalogSnapshot(json);
   } catch (err) {
     console.error('[public] falha:', err);
+    // PERF: se já pintamos com o snapshot local, NÃO apagamos o que está na
+    // tela por causa de uma falha transitória de rede — o visitante continua
+    // vendo o catálogo (dados públicos) em vez de uma página vazia.
+    if (SITE._catalogHydrated) {
+      console.warn('[public] mantendo catálogo do snapshot local (API indisponível).');
+      return;
+    }
     SITE.content = clone(DEFAULT_CONTENT);
     SITE.albums = [];
     SITE.tracks = {};
@@ -2194,7 +2260,8 @@ function nextTrack() {
   playerQueueIndex++;
   const item = playerQueue[playerQueueIndex];
   playFromDiscography(item.albumId, item.trackId, { fromQueue: true });
-  setTimeout(() => { renderTracklistPanel(); }, 100);
+  // PERF: era setTimeout(100ms) — atraso artificial na troca de faixa.
+  try { renderTracklistPanel(); } catch {}
 }
 
 function prevTrack() {
@@ -2204,7 +2271,8 @@ function prevTrack() {
   playerQueueIndex--;
   const item = playerQueue[playerQueueIndex];
   playFromDiscography(item.albumId, item.trackId, { fromQueue: true });
-  setTimeout(() => { renderTracklistPanel(); }, 100);
+  // PERF: era setTimeout(100ms) — atraso artificial na troca de faixa.
+  try { renderTracklistPanel(); } catch {}
 }
 
 function onEnded() { if (isRadioActive() && onRadioTrackEnded()) return; nextTrack(); }
