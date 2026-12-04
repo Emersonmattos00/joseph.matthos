@@ -1397,6 +1397,24 @@ footer .footer-nav span { color: var(--border); user-select: none; }
   line-height: 1;
 }
 .plan-price small { font-size: 0.9rem; color: var(--text-dim); font-weight: 400; }
+.plan-price small.plan-price-missing { font-size: 0.72rem; color: var(--text-dim); font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* CAT-07 (05/12/2026): banner "preços indisponíveis" no modal de planos —
+   explica por que o preço aparece como "—" e oferece "Tentar novamente". */
+.plans-unavailable-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: rgba(255, 193, 7, 0.07);
+  border: 1px solid rgba(255, 193, 7, 0.35);
+  border-radius: 12px;
+  padding: 0.7rem 0.95rem;
+  font-size: 0.85rem;
+  color: #ffd66b;
+}
+.plans-unavailable-banner .btn { padding: 0.45rem 0.9rem; font-size: 0.78rem; white-space: nowrap; }
 .plan-desc { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 1.5rem; }
 .plan-features { list-style: none; margin-bottom: 1.8rem; flex: 1; display: flex; flex-direction: column; gap: 0.7rem; }
 .plan-features li { font-size: 0.9rem; color: var(--text-dim); display: flex; gap: 0.6rem; }
@@ -2205,8 +2223,51 @@ section[aria-labelledby="destaqueTitle"] {
 }
 @media (max-width: 599px) {
   #discographyContainer .album-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 1rem 0.75rem !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 1rem 0.8rem !important;
+  }
+  /* CAP-01 (05/12/2026 — "capa do álbum ocupe o espaço todo no celular"):
+     no celular a capa é o card inteiro — título e tipo ficam SOBRE a capa
+     (gradiente inferior para legibilidade), sem faixa de texto abaixo. */
+  #discographyContainer .album-card {
+    position: relative !important;
+    gap: 0 !important;
+  }
+  #discographyContainer .album-card__cover {
+    border-radius: 10px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  }
+  #discographyContainer .album-card__cover::after {
+    content: '' !important;
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    height: 48% !important;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.8) 100%) !important;
+    pointer-events: none !important;
+    z-index: 1 !important;
+  }
+  #discographyContainer .album-card__title {
+    position: absolute !important;
+    left: 0.55rem !important;
+    right: 0.55rem !important;
+    bottom: 1.45rem !important;
+    z-index: 2 !important;
+    color: #fff !important;
+    font-size: 0.85rem !important;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
+    line-clamp: 2 !important;
+    -webkit-line-clamp: 2 !important;
+  }
+  #discographyContainer .album-card__meta {
+    position: absolute !important;
+    left: 0.55rem !important;
+    right: 0.55rem !important;
+    bottom: 0.4rem !important;
+    z-index: 2 !important;
+    color: rgba(255, 255, 255, 0.88) !important;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
   }
 }
 
