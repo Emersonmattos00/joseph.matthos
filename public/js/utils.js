@@ -298,11 +298,30 @@ export function luhnCheck(num) {
 //   <div id="toast" class="toast">
 //     <span class="icon" id="toastIcon">✦</span>
 //     <span id="toastMsg"></span>
+//     <span class="toast-actions" id="toastActions"></span>
+//     <button type="button" class="toast-close" id="toastClose" aria-label="Fechar">×</button>
 //   </div>
+//
+// NB-01 (04/12/2026 — "todos os botões nas notificações"):
+//   - Toda notificação ganha botão de FECHAR (×) clicável.
+//   - toast(msg, icon, { actions: [{label, onClick, primary}], duration })
+//     adiciona botões de ação dentro da notificação (ex.: "Tentar
+//     novamente", "Ver"). Com ações, o toast fica mais tempo na tela
+//     (8s) — feedback importante não desaparece em 3,2s.
+//   - Botões com alvo de toque ≥ 36px; no celular o toast ocupa a
+//     largura da tela (ver CSS .toast-action-btn / @media 480px).
 // ─────────────────────────────────────────────────────────────
 let _toastTimer = null;
+let _toastActionHandlers = [];
+let _toastCloseBound = false;
 
-export function toast(msg, icon) {
+function hideToast() {
+  const el = document.getElementById('toast');
+  if (el) el.classList.remove('show');
+  clearTimeout(_toastTimer);
+}
+
+export function toast(msg, icon, opts) {
   const el = document.getElementById('toast');
   if (!el) {
     console.log('[toast]', msg);
@@ -315,9 +334,60 @@ export function toast(msg, icon) {
   if (msgEl) msgEl.textContent = String(msg == null ? '' : msg);
   if (iconEl) iconEl.textContent = icon || '✦';
 
+  // Botão de fechar — criado sob demanda (se o HTML ainda não tiver).
+  let closeBtn = document.getElementById('toastClose');
+  if (!closeBtn) {
+    closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.id = 'toastClose';
+    closeBtn.setAttribute('aria-label', 'Fechar');
+    closeBtn.textContent = '×';
+    el.appendChild(closeBtn);
+  }
+  if (!_toastCloseBound) {
+    closeBtn.addEventListener('click', hideToast);
+    _toastCloseBound = true;
+  }
+
+  // Botões de ação (assinatura opcional via opts.actions).
+  const actions = opts && Array.isArray(opts.actions)
+    ? opts.actions.filter((a) => a && a.label)
+    : [];
+  let actionsEl = document.getElementById('toastActions');
+  if (!actionsEl) {
+    actionsEl = document.createElement('span');
+    actionsEl.className = 'toast-actions';
+    actionsEl.id = 'toastActions';
+    el.insertBefore(actionsEl, closeBtn);
+  }
+  actionsEl.innerHTML = '';
+  for (const { btn, handler: prevHandler } of _toastActionHandlers) {
+    btn.removeEventListener('click', prevHandler);
+  }
+  _toastActionHandlers = [];
+
+  for (const action of actions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action-btn' + (action.primary ? ' primary' : '');
+    btn.textContent = String(action.label);
+    const handler = (e) => {
+      e.stopPropagation();
+      hideToast();
+      try { if (typeof action.onClick === 'function') action.onClick(e); }
+      catch (err) { console.error('[toast] ação falhou:', err); }
+    };
+    btn.addEventListener('click', handler);
+    _toastActionHandlers.push({ btn, handler });
+    actionsEl.appendChild(btn);
+  }
+  el.classList.toggle('has-actions', actions.length > 0);
+
   el.classList.add('show');
   clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  const duration = Number(opts && opts.duration) || (actions.length ? 8000 : 3200);
+  _toastTimer = setTimeout(hideToast, duration);
 }
 
 // ─────────────────────────────────────────────────────────────
