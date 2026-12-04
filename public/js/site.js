@@ -304,6 +304,10 @@ function deepMerge(target, source) {
 // PERF: aplica o payload de /api/public no estado SITE (usado pelo boot para
 // pintura instantânea via snapshot e pela carga em segundo plano).
 function applyPublicJson(json) {
+  // CAT-01 (04/12/2026 — "nenhum álbum encontrado no banco"): uma carga
+  // bem-sucedida limpa a flag de erro, para que "0 álbuns" significue de
+  // fato "nenhum álbum publicado no banco" e não uma falha de rede antiga.
+  SITE._catalogError = false;
   SITE.content = json.content && typeof json.content === 'object'
     ? deepMerge(clone(DEFAULT_CONTENT), json.content)
     : clone(DEFAULT_CONTENT);
@@ -421,6 +425,10 @@ async function loadPublicData() {
     saveCatalogSnapshot(json);
   } catch (err) {
     console.error('[public] falha:', err);
+    // CAT-01: marca que a última tentativa de catálogo FALHOU — a UI usa esta
+    // flag para mostrar "catálogo indisponível" em vez de "nenhum álbum no
+    // banco", que enganava o diagnóstico (API fora ≠ banco vazio).
+    SITE._catalogError = true;
     // PERF: se já pintamos com o snapshot local, NÃO apagamos o que está na
     // tela por causa de uma falha transitória de rede — o visitante continua
     // vendo o catálogo (dados públicos) em vez de uma página vazia.
@@ -926,7 +934,10 @@ function renderSpotifySections() {
   const lancamentosEl = document.getElementById('gridLancamentos');
   if (lancamentosEl) {
     if (albums.length === 0) {
-      lancamentosEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado no banco.</p>';
+      // CAT-01: mensagem depende da causa — erro de rede ≠ banco sem álbuns.
+      lancamentosEl.innerHTML = SITE._catalogError
+        ? '<p style="color:white; text-align:center;">Catálogo temporariamente indisponível (falha ao consultar o servidor). Recarregue a página em alguns instantes.</p>'
+        : '<p style="color:white; text-align:center;">Nenhum álbum publicado no catálogo ainda.<br><small style="color:#a7a7a7;">Em breve novos lançamentos por aqui.</small></p>';
     } else {
       lancamentosEl.innerHTML = albums.map((a) => `
         <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
@@ -957,7 +968,9 @@ function renderSpotifySections() {
   if (albunsRecentesEl) {
     const sortedAlbums = [...albums].slice(0, 8);
     if (sortedAlbums.length === 0) {
-      albunsRecentesEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado.</p>';
+      albunsRecentesEl.innerHTML = SITE._catalogError
+        ? '<p style="color:white; text-align:center;">Catálogo temporariamente indisponível.</p>'
+        : '<p style="color:white; text-align:center;">Nenhum álbum publicado ainda.</p>';
     } else {
       albunsRecentesEl.innerHTML = sortedAlbums.map((a) => `
         <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
