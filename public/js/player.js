@@ -782,7 +782,7 @@ function openOptionsMenu(track, anchorEl) {
       ev.stopPropagation(); const a = b.dataset.action;
       if (a === 'share') { if (navigator.share) { try { await navigator.share({ title: track.title, url }); } catch {} } else if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } } }
       else if (a === 'copy') { if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } } }
-      else if (a === 'rent') { window.location.href = `/?rent=${encodeURIComponent(track.id)}`; }
+      else if (a === 'rent') { openRentModalForTrack(track); }
       else if (a === 'playlist') { window.abrirModalAdicionarPlaylist(track.id); }
       cleanup();
     });
@@ -833,29 +833,14 @@ function setupMediaSessionHandlers() {
    ['pause', () => requestPause()],
    ['nexttrack', () => window.playerNext(false)],
    ['previoustrack', () => window.playerPrev()],
-   ['stop', () => requestPause()], // ✕ da notificação: encerra a reprodução
    ['seekbackward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.max(0, currentAudio.currentTime - (Number(d.seekOffset) || 10)); updateProgressUI(); } }],
-   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); updateProgressUI(); } }],
-   ['seekto', (d) => { if (currentAudio && d && Number.isFinite(d.seekTime)) { currentAudio.currentTime = d.seekTime; updateProgressUI(); } }], // barra de progresso arrastável
-   // ❤️ da notificação (quando o Chrome expõe as ações de like): curtir a faixa
-   ['likethumbsup', () => toggleLikeCurrent(true)],
-   ['likethumbsdown', () => toggleLikeCurrent(false)]
+   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); updateProgressUI(); } }]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
-}
-// Like pela notificação: mesma mecânica do botão de curtir (jm_like_<id>).
-function toggleLikeCurrent(force) {
-  if (!currentTrackId) return;
-  const key = `jm_like_${currentTrackId}`;
-  const lk = getLikeState(key);
-  const next = typeof force === 'boolean' ? force : !lk;
-  if (setLikeState(key, next)) { syncLikeUI(currentTrackId, next); }
 }
 
 // ─── UI UPDATERS ───
 function updatePlayerUI(meta) {
   if (!meta) return;
-  // Título da aba/notificação: "Faixa — Joseph Matthos" (não "Tocando").
-  document.title = `${meta.title || 'Faixa'} — Joseph Matthos`;
   const c = normalizeCoverUrl(meta.coverUrl);
   if (els.title) els.title.textContent = meta.title;
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
@@ -1005,46 +990,8 @@ function attachPlaybackListeners(a) {
 }
 
 // ─── FASE 1: PREPARE ───
-// ─── SESSÃO LONGA (rádio/reprodução por horas) ───
-// O access token dura 15 min (ACCESS_TTL em api/_lib.js) e o /api/stream decide
-// full×prévia apenas pelo cookie de acesso: sem renovação, uma página aberta
-// há mais de 15 min passa a receber PRÉVIAS silenciosamente. O site.js só
-// tenta refresh no carregamento da página; aqui mantemos a sessão viva
-// enquanto o player estiver aberto.
-const SESSION_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
-const SESSION_REFRESH_STALE_MS = 8 * 60 * 1000;
-let _sessionRefreshing = false;
-let _lastSessionRefreshAt = 0;
-async function refreshSessionNow(timeoutMs = 3000) {
-  if (_sessionRefreshing) return false;
-  _sessionRefreshing = true;
-  try {
-    const work = fetch('/api/auth?action=refresh', { method: 'POST', credentials: 'include' })
-      .then((r) => (r.ok ? r.json().catch(() => null) : null))
-      .then((j) => { if (j?.ok === true) { _lastSessionRefreshAt = Date.now(); return true; } return false; })
-      .catch(() => false);
-    return await Promise.race([work, new Promise((res) => setTimeout(() => res(false), timeoutMs))]);
-  } finally {
-    _sessionRefreshing = false;
-  }
-}
-function ensureFreshSession() {
-  if (Date.now() - _lastSessionRefreshAt < SESSION_REFRESH_STALE_MS) return Promise.resolve(false);
-  return refreshSessionNow();
-}
-function scheduleSessionKeepAlive() {
-  if (window.__jmSessionKeepAlive) return;
-  window.__jmSessionKeepAlive = true;
-  refreshSessionNow();
-  setInterval(() => { refreshSessionNow(); }, SESSION_REFRESH_INTERVAL_MS);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') ensureFreshSession();
-  });
-}
-
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  try { await ensureFreshSession(); } catch {}
   let createdAudio = null;
   try {
     const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { signal });
@@ -1622,13 +1569,481 @@ function stopRadio() {
 }
 
 
+// ═════════════════════════════════════════════════════════════
+// CHECKOUT DENTRO DO PLAYER — Alugar e Assinar
+// ------------------------------------------------------------
+// Antes estes botões apenas redirecionavam para o index
+// ('/?rent=...' e '/#planos'); agora abrem os modais aqui mesmo.
+// O checkout usa a mesma API do site: POST /api/payments
+// (?type=rental | ?type=subscription). Se o usuário não estiver
+// logado, aí sim redirecionamos ao index para o login
+// ('/?rent=<id>' ou '/#planos' — ambos tratados pelo site.js).
+// ═════════════════════════════════════════════════════════════
+
+let _playerCatalog = null;
+let _playerCatalogAt = 0;
+let _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
+let _subInFlight = false;
+
+async function getPlayerCatalog() {
+  const now = Date.now();
+  if (_playerCatalog && now - _playerCatalogAt < 60000) return _playerCatalog;
+  const res = await fetch(`/api/public?t=${now}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('Falha ao carregar catálogo.');
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Catálogo indisponível.');
+  _playerCatalog = data;
+  _playerCatalogAt = now;
+  return data;
+}
+
+async function getPlayerUser() {
+  try {
+    const res = await fetch('/api/auth?action=me', { credentials: 'include', cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && data.ok && data.user ? data.user : null;
+  } catch { return null; }
+}
+
+function openPlayerModalOverlay(el) {
+  if (!el) return;
+  el.style.zIndex = '900';
+  el.classList.add('open');
+  el.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+}
+function closePlayerModalOverlay(el) {
+  if (!el) return;
+  el.classList.remove('open');
+  el.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+function closeAllPlayerModals() {
+  closePlayerModalOverlay(document.getElementById('rentModalPlayer'));
+  closePlayerModalOverlay(document.getElementById('plansModalPlayer'));
+}
+
+function formatBRL(value) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return 'R$ 0,00';
+  try { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+  catch { return `R$ ${v.toFixed(2).replace('.', ',')}`; }
+}
+
+function planKindFromName(name, planId) {
+  const n = String(name || '').toLowerCase();
+  if (n.includes('anual') || n.includes('annual') || n.includes('ano')) return 'anual';
+  if (n.includes('mensal') || n.includes('monthly') || n.includes('mês') || n.includes('mes') || n.includes('premium') || n.includes('pro')) return 'premium';
+  return planId === 'premium' || planId === 'anual' ? planId : null;
+}
+
+// M-1 (auditoria 03/12/2026): replica a idempotência do site.js — uma chave
+// por tentativa (fingerprint usuário+item+plano, TTL 15 min em sessionStorage)
+// evita criar um SEGUNDO pedido PENDING quando o fetch falha e o usuário
+// reenvia o clique.
+function getCheckoutAttemptKeyPlayer(scope, fingerprint) {
+  const storageKey = `jm:checkout:${scope}:${fingerprint}`;
+  const now = Date.now();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+    if (saved && typeof saved.key === 'string' && Number(saved.createdAt) > now - 15 * 60 * 1000) {
+      return saved.key;
+    }
+  } catch {}
+  const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `jm-${now}-${Math.random().toString(36).slice(2, 14)}`;
+  try { sessionStorage.setItem(storageKey, JSON.stringify({ key, createdAt: now })); } catch {}
+  return key;
+}
+
+function clearCheckoutAttemptKeyPlayer(scope, fingerprint) {
+  try { sessionStorage.removeItem(`jm:checkout:${scope}:${fingerprint}`); } catch {}
+}
+
+function buildPriceMapFromCatalog(catalog) {
+  const priceById = {};
+  const plans = Array.isArray(catalog?.plans) ? catalog.plans : [];
+  for (const p of plans) {
+    if (!p || !p.id) continue;
+    priceById[p.id] = {
+      ...p,
+      kind: planKindFromName(p.name, p.id),
+      priceCents: Number(p.priceCents) || 0,
+      available: p.available !== false && (Number(p.priceCents) || 0) > 0
+    };
+  }
+  return priceById;
+}
+
+// ── MODAL DE PLANOS (botão "Assinar" do header) ──
+async function openPlansModalPlayer() {
+  const overlay = document.getElementById('plansModalPlayer');
+  const grid = document.getElementById('plansGridPlayer');
+  const note = document.getElementById('plansModalPlayerNote');
+  if (!overlay || !grid) {
+    // Fallback raro: markup ausente → comportamento antigo (site trata #planos).
+    try { window.location.href = '/#planos'; } catch {}
+    return;
+  }
+  openPlayerModalOverlay(overlay);
+  grid.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:2rem;">Carregando planos…</p>';
+  if (note) note.style.display = 'none';
+  let user = null;
+  let catalog = null;
+  try {
+    [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog()]);
+  } catch (err) {
+    if (overlay.classList.contains('open')) {
+      grid.innerHTML = `<p style="text-align:center;color:var(--danger);padding:1.5rem;">${esc(err.message || 'Erro ao carregar planos.')}</p>`;
+    }
+    return;
+  }
+  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
+  if (note) note.style.display = user ? 'none' : 'block';
+  const priceById = buildPriceMapFromCatalog(catalog);
+  const cardDefs = (catalog.content && catalog.content.planos && Array.isArray(catalog.content.planos.plans))
+    ? catalog.content.planos.plans
+    : [];
+  renderPlansGridPlayer(grid, cardDefs, priceById, user);
+}
+
+function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
+  const userPlan = (user && user.plan) || 'free';
+  const userIsPremium = ['premium', 'anual'].includes(userPlan);
+  if (!cardDefs.length) {
+    const entries = Object.entries(priceById);
+    if (!entries.length) {
+      grid.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:1.5rem;">Planos temporariamente indisponíveis.</p>';
+      return;
+    }
+    cardDefs = entries.map(([id, p]) => ({
+      id,
+      name: p.name || (p.kind === 'anual' ? 'Premium Anual' : 'Premium Mensal'),
+      desc: 'Acesso ilimitado a toda a discografia.',
+      features: [],
+      featured: false
+    }));
+  }
+  grid.innerHTML = cardDefs.map((def) => {
+    if (!def || !def.id) return '';
+    let info = priceById[def.id];
+    if (!info && (def.id === 'premium' || def.id === 'anual')) {
+      const foundId = Object.keys(priceById).find((id) => priceById[id].kind === def.id);
+      if (foundId) info = priceById[foundId];
+    }
+    info = info || {};
+    const planKind = info.kind || (def.id === 'premium' || def.id === 'anual' ? def.id : null);
+    // M-6 (auditoria 03/12/2026): a API devolve intervalUnit — o campo
+    // "interval" não existe; sem isso, planos com nome neutro ficavam sem
+    // sufixo "/mês"/"/ano".
+    const intervalUnit = info.intervalUnit || info.interval;
+    const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
+    const planKindResolved = planKind || kindFromInterval;
+    const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
+    const cents = Number(info.priceCents) || 0;
+    const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
+    const priceText = cents > 0 ? formatBRL(cents / 100) : 'R$ 0';
+    const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
+    const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
+    const features = Array.isArray(def.features) ? def.features : [];
+    let cta = def.cta || (isPaid ? 'Assinar' : 'Começar grátis');
+    let disabled = !!def.disabled || !available;
+    let mode = isPaid ? 'subscribe' : 'free';
+    let pid = def.id;
+    if (isCurrent) { cta = 'Plano atual'; disabled = true; mode = 'none'; pid = ''; }
+    else if (userIsPremium && isPaid) { cta = 'Mudar para este plano'; }
+    else if (isPaid && !available) { cta = 'Pagamento indisponível'; }
+    const btnCls = def.featured ? 'btn btn-primary btn-block' : 'btn btn-outline btn-block';
+    const btn = disabled
+      ? `<button class="${btnCls}" type="button" disabled style="opacity:0.6;cursor:default;">${esc(cta)}</button>`
+      : `<button class="${btnCls}" type="button" data-player-plan="${esc(pid)}" data-player-plan-mode="${mode}">${esc(cta)}</button>`;
+    return `<div class="plan-card ${def.featured ? 'featured' : ''} ${isCurrent ? 'is-current' : ''}">
+      ${def.badge ? `<div class="plan-badge">${esc(def.badge)}</div>` : ''}
+      <div class="plan-name">${esc(def.name)}</div>
+      <div class="plan-price">${esc(priceText)}<small>${esc(suffix)}</small></div>
+      <p class="plan-desc">${esc(def.desc || '')}</p>
+      ${features.length ? `<ul class="plan-features">${features.map((f) => `<li class="${f && f.ok === false ? 'no' : ''}">${esc(f && f.text ? f.text : f)}</li>`).join('')}</ul>` : ''}
+      ${btn}
+    </div>`;
+  }).join('');
+  grid.querySelectorAll('[data-player-plan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.playerPlanMode;
+      const pid = btn.dataset.playerPlan;
+      if (mode === 'free') {
+        // Cadastro/login acontecem no site; lá mesmo o modal de planos abre.
+        showToast('Crie sua conta no site — abrindo…');
+        try { window.location.href = '/#planos'; } catch {}
+        return;
+      }
+      subscribeFromPlayer(pid);
+    });
+  });
+}
+
+async function subscribeFromPlayer(planId) {
+  if (_subInFlight) return;
+  const user = await getPlayerUser();
+  if (!user) {
+    showToast('Entre na sua conta para assinar.');
+    try { window.location.href = '/#planos'; } catch {}
+    return;
+  }
+  let backendPlanId = planId;
+  let planInfo = null;
+  try {
+    const catalog = await getPlayerCatalog();
+    const plans = Array.isArray(catalog.plans) ? catalog.plans : [];
+    planInfo = plans.find((p) => p && p.id === planId) || null;
+    if (!planInfo && (planId === 'premium' || planId === 'anual')) {
+      const found = plans.find((p) => p && planKindFromName(p.name, p.id) === planId);
+      if (found) { backendPlanId = found.id; planInfo = found; }
+    }
+  } catch {}
+  if (planInfo && planInfo.available === false) { showToast('Pagamento indisponível para este plano.'); return; }
+  const planKind = planInfo ? planKindFromName(planInfo.name, planInfo.id) : (planId === 'premium' || planId === 'anual' ? planId : null);
+  if (user.plan === backendPlanId || (planKind && user.plan === planKind)) { showToast('Você já tem uma assinatura ativa.'); return; }
+  // M-1: chave de idempotência por tentativa (usuário+plano).
+  const subFingerprint = `${user.id || user.email || 'user'}:${backendPlanId}`;
+  const idempotencyKey = getCheckoutAttemptKeyPlayer('subscription', subFingerprint);
+  _subInFlight = true;
+  try {
+    showToast('Abrindo checkout seguro…');
+    const res = await fetch('/api/payments?type=subscription', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: backendPlanId, idempotencyKey })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      showToast('Sua sessão expirou — entre na conta para assinar.');
+      try { window.location.href = '/#planos'; } catch {}
+      return;
+    }
+    if (res.status === 409) { showToast((data && data.error) || 'Você já tem uma assinatura ativa.'); return; }
+    if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
+        clearCheckoutAttemptKeyPlayer('subscription', subFingerprint);
+      }
+      showToast((data && data.error) || 'Pagamento indisponível.');
+      return;
+    }
+    window.location.assign(data.checkoutUrl);
+  } catch (err) {
+    console.error('[player] subscribe:', err);
+    // Mantém a chave em falha de rede: a próxima tentativa pode recuperar
+    // o checkout caso o servidor tenha concluído a criação.
+    showToast('Gateway de pagamento indisponível.');
+  } finally {
+    _subInFlight = false;
+  }
+}
+
 // Botão "Assinar" do header (player.html chama via onclick).
-// O modal de planos vive no site — redireciona para a home com a
-// hash que o site.js agora trata (checkAlbumHash: '#planos').
 window.abrirModalAssinatura = () => {
-  try { window.location.href = '/#planos'; }
-  catch (e) { console.warn('[player] Redirecionamento para planos falhou:', e); }
+  try { openPlansModalPlayer(); }
+  catch (e) {
+    console.warn('[player] Falha ao abrir planos:', e);
+    try { window.location.href = '/#planos'; } catch {}
+  }
 };
+
+// ── MODAL DE ALUGUEL (menu ⋮ → "Alugar Faixa") ──
+async function openRentModalForTrack(trackOrId) {
+  const trackId = normalizeTrackId(typeof trackOrId === 'object' && trackOrId !== null ? trackOrId.id : trackOrId);
+  if (!trackId) { showToast('Selecione uma faixa para alugar.'); return; }
+  const overlay = document.getElementById('rentModalPlayer');
+  if (!overlay) {
+    // Fallback raro: markup ausente → deep-link tratado pelo site.js.
+    try { window.location.href = `/?rent=${encodeURIComponent(trackId)}`; } catch {}
+    return;
+  }
+  openPlayerModalOverlay(overlay);
+  const errEl = document.getElementById('rentErrorPlayer');
+  if (errEl) errEl.textContent = '';
+  const optionsEl = document.getElementById('rentOptionsPlayer');
+  if (optionsEl) optionsEl.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:1rem;">Carregando opções de aluguel…</p>';
+  _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
+  let meta = null;
+  try {
+    const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('Não foi possível carregar a faixa.');
+    meta = await res.json();
+    if (!meta || !meta.ok || !meta.id) throw new Error((meta && meta.error) || 'Faixa indisponível.');
+  } catch (err) {
+    if (overlay.classList.contains('open')) { if (errEl) errEl.textContent = err.message || 'Erro ao carregar a faixa.'; if (optionsEl) optionsEl.innerHTML = ''; }
+    return;
+  }
+  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
+  const user = await getPlayerUser();
+  if (user && ['premium', 'anual'].includes(user.plan)) {
+    closePlayerModalOverlay(overlay);
+    showToast('Você já é Premium — ouça sem alugar.');
+    return;
+  }
+  _rentState.track = {
+    id: meta.id,
+    albumId: meta.albumId || null,
+    trackNumber: Number(meta.trackNumber) || 0,
+    title: meta.title || 'Faixa sem título',
+    albumTitle: meta.albumTitle || '',
+    coverUrl: normalizeCoverUrl(meta.coverUrl, '')
+  };
+  let rentalPlans = [];
+  try {
+    const catalog = await getPlayerCatalog();
+    rentalPlans = Array.isArray(catalog.rentalPlans) ? catalog.rentalPlans : [];
+  } catch (err) { console.warn('[player] Catálogo de aluguéis indisponível:', err); }
+  _rentState.plans.track = rentalPlans.filter((p) => p && p.trackId === _rentState.track.id && p.available !== false && Number(p.price) > 0);
+  _rentState.plans.album = rentalPlans.filter((p) => p && p.albumId && p.albumId === _rentState.track.albumId && p.available !== false && Number(p.price) > 0);
+  renderRentModalPlayer();
+}
+
+function renderRentModalPlayer() {
+  const t = _rentState.track;
+  if (!t) return;
+  const hasTrack = _rentState.plans.track.length > 0;
+  const hasAlbum = _rentState.plans.album.length > 0;
+  const titleEl = document.getElementById('rentModalPlayerTitle');
+  if (titleEl) titleEl.innerHTML = `Alugar <span style="color:var(--accent);">${_rentState.kind === 'track' ? 'faixa' : 'álbum'}</span>`;
+  const tabsEl = document.getElementById('rentTabsPlayer');
+  if (tabsEl) {
+    tabsEl.style.display = hasTrack && hasAlbum ? 'flex' : 'none';
+    tabsEl.querySelectorAll('.rent-tab').forEach((tab) => {
+      const kind = tab.dataset.rentKind;
+      const active = kind === _rentState.kind;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.disabled = (kind === 'track' && !hasTrack) || (kind === 'album' && !hasAlbum);
+    });
+  }
+  const coverEl = document.getElementById('rentTrackCoverPlayer');
+  if (coverEl) {
+    coverEl.style.backgroundImage = t.coverUrl ? `url('${t.coverUrl}')` : '';
+    coverEl.textContent = t.coverUrl ? '' : '♪';
+  }
+  const titleText = document.getElementById('rentTrackTitlePlayer');
+  if (titleText) titleText.textContent = _rentState.kind === 'track' ? t.title : (t.albumTitle || 'Álbum');
+  const albumText = document.getElementById('rentTrackAlbumPlayer');
+  if (albumText) albumText.textContent = _rentState.kind === 'track' ? (t.albumTitle || 'Joseph Matthos') : 'Acesso a todas as faixas do álbum';
+  const optionsEl = document.getElementById('rentOptionsPlayer');
+  const errEl = document.getElementById('rentErrorPlayer');
+  if (!optionsEl) return;
+  const plans = _rentState.kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
+  if (!plans.length) {
+    _rentState.planId = null;
+    optionsEl.innerHTML = '<p style="color:#f0a100;text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>';
+    return;
+  }
+  if (errEl) errEl.textContent = '';
+  if (!_rentState.planId || !plans.find((p) => p.id === _rentState.planId)) {
+    const popular = plans.find((p) => p.popular) || plans.find((p) => p.days === 3) || plans[0];
+    _rentState.planId = popular ? popular.id : null;
+  }
+  optionsEl.innerHTML = plans.map((p) => {
+    const selected = p.id === _rentState.planId;
+    const days = Number(p.days) || 0;
+    const hours = Number(p.hours) || 0;
+    let durTxt = '';
+    if (days > 0) durTxt += `${days} dia${days > 1 ? 's' : ''}`;
+    if (hours > 0) durTxt += `${days > 0 ? ' e ' : ''}${hours}h`;
+    if (!durTxt) durTxt = '24h';
+    return `<label class="rent-option ${selected ? 'selected' : ''}" data-plan="${esc(p.id)}"><input type="radio" name="rent-plan-player" value="${esc(p.id)}" ${selected ? 'checked' : ''}><span><span class="rent-option-label">${esc(p.label)}</span><span style="display:block;font-size:0.75rem;color:var(--text-dim);">Acesso por ${esc(durTxt)}</span></span><span class="rent-option-price">${esc(formatBRL(p.price))}</span></label>`;
+  }).join('');
+  optionsEl.querySelectorAll('input[name="rent-plan-player"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      _rentState.planId = radio.value;
+      optionsEl.querySelectorAll('.rent-option').forEach((opt) => opt.classList.toggle('selected', opt.dataset.plan === radio.value));
+    });
+  });
+}
+
+async function confirmRentFromPlayer() {
+  if (_rentState.inFlight) return;
+  const errEl = document.getElementById('rentErrorPlayer');
+  const t = _rentState.track;
+  if (!t) return;
+  const user = await getPlayerUser();
+  if (!user) {
+    closeAllPlayerModals();
+    showToast('Entre na sua conta para alugar.');
+    try { window.location.href = `/?rent=${encodeURIComponent(t.id)}`; } catch {}
+    return;
+  }
+  if (!_rentState.planId) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
+  const kind = _rentState.kind;
+  const plans = kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
+  const selected = plans.find((p) => p.id === _rentState.planId);
+  if (!selected) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
+  // M-1: chave de idempotência por tentativa (usuário+item+plano).
+  const rentFingerprint = `${user.id || user.email || 'user'}:${t.albumId || 'no-album'}:${kind}:${t.trackNumber ?? 'album'}:${selected.id}`;
+  const idempotencyKey = getCheckoutAttemptKeyPlayer('rental', rentFingerprint);
+  _rentState.inFlight = true;
+  const btn = document.getElementById('rentConfirmBtnPlayer');
+  if (btn) { btn.disabled = true; btn.textContent = 'Abrindo checkout…'; }
+  try {
+    const res = await fetch('/api/payments?type=rental', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        albumId: t.albumId,
+        trackIndex: kind === 'track' ? t.trackNumber : null,
+        planId: selected.id,
+        kind,
+        idempotencyKey
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      closeAllPlayerModals();
+      showToast('Entre na sua conta para alugar.');
+      try { window.location.href = `/?rent=${encodeURIComponent(t.id)}`; } catch {}
+      return;
+    }
+    if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
+        clearCheckoutAttemptKeyPlayer('rental', rentFingerprint);
+      }
+      if (errEl) errEl.textContent = (data && data.error) || 'Não foi possível iniciar o pagamento.';
+      return;
+    }
+    window.location.assign(data.checkoutUrl);
+  } catch (err) {
+    console.error('[player] rent:', err);
+    if (errEl) errEl.textContent = 'Gateway de pagamento indisponível.';
+  } finally {
+    _rentState.inFlight = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Continuar para pagamento'; }
+  }
+}
+
+function bindPlayerCheckoutModals() {
+  document.querySelectorAll('#plansModalPlayer [data-player-modal-close]').forEach((el) => {
+    el.addEventListener('click', () => closePlayerModalOverlay(document.getElementById('plansModalPlayer')));
+  });
+  document.querySelectorAll('#rentModalPlayer [data-player-modal-close]').forEach((el) => {
+    el.addEventListener('click', () => closePlayerModalOverlay(document.getElementById('rentModalPlayer')));
+  });
+  const plansOverlay = document.getElementById('plansModalPlayer');
+  plansOverlay?.addEventListener('click', (e) => { if (e.target === plansOverlay) closePlayerModalOverlay(plansOverlay); });
+  const rentOverlay = document.getElementById('rentModalPlayer');
+  rentOverlay?.addEventListener('click', (e) => { if (e.target === rentOverlay) closePlayerModalOverlay(rentOverlay); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllPlayerModals(); });
+  document.getElementById('rentConfirmBtnPlayer')?.addEventListener('click', () => { confirmRentFromPlayer(); });
+  document.getElementById('rentTabsPlayer')?.querySelectorAll('.rent-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      if (tab.disabled) return;
+      _rentState.kind = tab.dataset.rentKind === 'album' ? 'album' : 'track';
+      _rentState.planId = null;
+      renderRentModalPlayer();
+    });
+  });
+}
+bindPlayerCheckoutModals();
 
 // ─── ABRIR ÁLBUM ───
 window.abrirAlbum = async (albumId) => {
@@ -1780,9 +2195,6 @@ async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
-  // Renovação periódica da sessão: sem ela, a rádio degrada para prévias
-  // após 15 min de página aberta (ver bloco "SESSÃO LONGA").
-  scheduleSessionKeepAlive();
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
