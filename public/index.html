@@ -46,7 +46,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<!-- PERF (04/12/2026 — "delays no site"): o CSS do Font Awesome era
+     render-blocking (~120KB + fontes externas) e NÃO era usado — o único
+     ícone (torre de rádio) virou SVG inline como os demais do site.
+     Removê-lo elimina uma requisição cross-origin na frente da 1ª pintura. -->
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/admin.css">
 </head>
@@ -134,7 +137,9 @@
               <div class="social-links" id="socialLinks"></div>
 
               <button class="btn btn-follow" id="followBtn">
-                <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.9 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z" fill="currentColor"/>
+                </svg>
                 Reproduzir Músicas Semelhantes
               </button>
 
@@ -646,7 +651,32 @@
   <span id="toastMsg"></span>
 </div>
 
-<script type="module" src="js/site.js?v=1004"></script>
-<script type="module" src="js/admin/index.js"></script>
+<script type="module" src="js/site.js?v=1005"></script>
+<!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
+     de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
+     módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
+     (mesmo gatilho do initAdminShortcuts). Visitantes comuns não pagam esse custo. -->
+<script>
+  (function () {
+    var loaded = false;
+    var loadAdmin = function () {
+      if (loaded) return;
+      loaded = true;
+      import('./js/admin/index.js').catch(function (e) {
+        loaded = false;
+        console.error('[admin] falha ao carregar painel:', e);
+      });
+    };
+    try {
+      if (new URLSearchParams(window.location.search).has('admin')) { loadAdmin(); return; }
+    } catch {}
+    window.addEventListener('keydown', function (ev) {
+      if (ev.ctrlKey && ev.shiftKey && (ev.code === 'KeyA' || ev.key === 'a' || ev.key === 'A')) {
+        ev.preventDefault();
+        loadAdmin();
+      }
+    });
+  })();
+</script>
 </body>
 </html>
