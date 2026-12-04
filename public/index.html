@@ -50,7 +50,7 @@
      render-blocking (~120KB + fontes externas) e NÃO era usado — o único
      ícone (torre de rádio) virou SVG inline como os demais do site.
      Removê-lo elimina uma requisição cross-origin na frente da 1ª pintura. -->
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=1007">
 <link rel="stylesheet" href="css/admin.css">
 </head>
 <body>
@@ -649,9 +649,11 @@
 <div class="toast" id="toast" role="status" aria-live="polite">
   <span id="toastIcon" aria-hidden="true">✦</span>
   <span id="toastMsg"></span>
+  <span class="toast-actions" id="toastActions"></span>
+  <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
 </div>
 
-<script type="module" src="js/site.js?v=1006"></script>
+<script type="module" src="js/site.js?v=1007"></script>
 <!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
      de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
      módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
