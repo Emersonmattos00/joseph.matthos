@@ -81,4 +81,4 @@ async function runWithGuard(tag, req, res, fn) {
   }
 }
 
-module.exports = { runWithGuard };
+module.exports = { runWithGuard, describeError };
