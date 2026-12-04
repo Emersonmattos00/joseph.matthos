@@ -839,6 +839,28 @@ function setupMediaSessionHandlers() {
 }
 
 // ─── UI UPDATERS ───
+// P-06 (auditoria 04/12/2026): estado de erro persistente do player.
+// Antes, uma falha na preparação (áudio ausente, rede, álbum) deixava a UI
+// presa em "Carregando faixa..." — só um toast efêmero avisava o usuário.
+function showPlayerLoadError(err) {
+  const meta = err && err.trackMeta ? err.trackMeta : null;
+  try { setBuffering(false); } catch (e) { /* noop */ }
+  clearInterval(updateInterval);
+  if (els.title) {
+    els.title.textContent = meta && meta.title
+      ? meta.title
+      : 'Não foi possível carregar a faixa';
+  }
+  if (els.artist) {
+    els.artist.textContent = 'Falha ao carregar o áudio — tente novamente ou escolha outra faixa.';
+  }
+  if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+  if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  try { resetProgressUI(); } catch (e) { /* noop */ }
+  if (els.miniTitle) els.miniTitle.textContent = meta && meta.title ? meta.title : '—';
+  if (els.miniArtist) els.miniArtist.textContent = 'Falha ao carregar';
+}
+
 function updatePlayerUI(meta) {
   if (!meta) return;
   const c = normalizeCoverUrl(meta.coverUrl);
@@ -993,6 +1015,10 @@ function attachPlaybackListeners(a) {
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   let createdAudio = null;
+  // P-06 (auditoria 04/12/2026): em caso de falha, a meta já buscada é
+  // anexada ao erro para que a UI mostre o título real em vez de ficar
+  // presa em "Carregando faixa...".
+  let trackMeta = null;
   try {
     const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { signal });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1002,7 +1028,7 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
     if (!meta.ok || !isValidTrack(meta)) throw new Error(meta.error || 'Dados inválidos.');
     if (normalizeTrackId(meta.id) !== trackId) throw new Error('ID incompatível.');
 
-    const trackMeta = { ...meta, coverUrl: normalizeCoverUrl(meta.coverUrl) };
+    trackMeta = { ...meta, coverUrl: normalizeCoverUrl(meta.coverUrl) };
     let playbackContext = null;
 
     if (contextHint && isValidPlaybackContext(contextHint)) {
@@ -1111,6 +1137,7 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
     return { audio: createdAudio, trackId, trackMeta, playbackContext };
   } catch (e) {
     if (createdAudio) safeDisposeAudio(createdAudio);
+    if (trackMeta) e.trackMeta = trackMeta;
     throw e;
   }
 }
@@ -1236,7 +1263,7 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
     if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
 
     if (err.name === 'AlbumError') {
-      if (NON_FALLBACK_ALBUM_REASONS.has(err.reason)) { showToast(err.message); return { committed: false, playbackStarted: false, reason: 'album-' + err.reason }; }
+      if (NON_FALLBACK_ALBUM_REASONS.has(err.reason)) { showPlayerLoadError(err); showToast(err.message); return { committed: false, playbackStarted: false, reason: 'album-' + err.reason }; }
       showToast(`${err.message} Tocando faixa individual.`);
       try {
         prepared = await prepareTrack(trackId, { contextHint: null, signal: ctrl.signal, allowAlbumFallback: false });
@@ -1244,6 +1271,7 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
         if (retryErr.name === 'AbortError') return { committed: false, playbackStarted: false, reason: 'aborted' };
         if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
         console.error('[player] Retry single falhou:', retryErr);
+        showPlayerLoadError(retryErr);
         showToast('Não foi possível carregar a faixa.');
         return { committed: false, playbackStarted: false, reason: 'prepare-failed' };
       }
@@ -1252,6 +1280,7 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
         return { committed: false, playbackStarted: false, reason: 'superseded' };
       }
       console.error('[player] Falha na preparação:', err);
+      showPlayerLoadError(err);
       showToast(err.message || 'Não foi possível preparar a faixa.');
       return { committed: false, playbackStarted: false, reason: 'prepare-failed' };
     }
