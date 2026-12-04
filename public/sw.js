@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v27'; // BUMP: player sem "Carregando faixa..." preso (P-06) + sessão em localhost (D-01)
+const CACHE_VERSION = 'jm-v28'; // BUMP (PERF 04/12/2026): boot com snapshot instantâneo + sem Font Awesome + admin sob demanda. Sem isto, visitantes continuariam com o site.js antigo cacheado.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
