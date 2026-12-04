@@ -345,9 +345,11 @@ export function toast(msg, icon, opts) {
     closeBtn.textContent = '×';
     el.appendChild(closeBtn);
   }
-  if (!_toastCloseBound) {
+  // NB-02 (05/12/2026): binding por nó (dataset) em vez de flag global —
+  // se o #toast for re-renderizado, o novo botão × também fica clicável.
+  if (closeBtn.dataset.closeBound !== '1') {
     closeBtn.addEventListener('click', hideToast);
-    _toastCloseBound = true;
+    closeBtn.dataset.closeBound = '1';
   }
 
   // Botões de ação (assinatura opcional via opts.actions).
