@@ -579,7 +579,15 @@ const __apiHandler = async (req, res) => {
       // Onda 1 — consultas totalmente independentes em paralelo:
       // álbuns, conteúdo editorial, planos de assinatura e produtos de aluguel.
       // (Antes: 5 awaits SERIAIS = latência somada a cada round-trip do Neon.)
-      const albumsPromise = getAlbumsPublic();
+      // CAT-03 (04/12/2026): TODAS as consultas têm catch próprio — uma queda
+      // transitória do Neon (cold start, drop de WebSocket) não pode mais derrubar
+      // o catálogo inteiro com 500; o payload sai com flags de erro e o front
+      // decide entre snapshot local e aviso de indisponibilidade.
+      const albumsPromise = getAlbumsPublic()
+        .catch((err) => {
+          console.error('[public] Falha ao buscar álbuns:', err.message);
+          return { __albumsError: true };
+        });
       const contentPromise = db.select({ data: schema.siteContent.data })
         .from(schema.siteContent).where(eq(schema.siteContent.key, 'default')).limit(1)
         .catch((err) => {
@@ -620,12 +628,26 @@ const __apiHandler = async (req, res) => {
           return { __rentalsError: true };
         });
 
-      const [albums, contentRows, plansRaw, productsRaw] =
+      const [albumsRaw, contentRows, plansRaw, productsRaw] =
         await Promise.all([albumsPromise, contentPromise, plansPromise, rentalsPromise]);
 
+      const albumsError = Boolean(albumsRaw && albumsRaw.__albumsError);
+      const albums = albumsError ? [] : albumsRaw;
+
       // Onda 2 — faixas dependem dos albumIds (a única dependência real).
-      const albumIds = albums.map(a => a.id);
-      const tracks = await getTracksPublic(albumIds);
+      // CAT-03: falha transitória aqui não derruba o catálogo — retorna vazio
+      // com flag, e os álbuns (capa/título) continuam visíveis no site.
+      let tracks = [];
+      let tracksError = false;
+      if (!albumsError) {
+        try {
+          const albumIds = albums.map(a => a.id);
+          tracks = await getTracksPublic(albumIds);
+        } catch (err) {
+          console.error('[public] Falha ao buscar faixas:', err.message);
+          tracksError = true;
+        }
+      }
 
       const byAlbum = new Map();
       for (const t of tracks) {
@@ -690,15 +712,21 @@ const __apiHandler = async (req, res) => {
         tracks,
         plans,
         rentalPlans,
-        plansError,
-        rentalsError
+        plansError: plansError || albumsError,
+        rentalsError: rentalsError || albumsError,
+        albumsError,
+        tracksError
       };
     })();
 
     try {
       const payload = await catalogGenerating;
-      catalogCache.data = payload;
-      catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+      // CAT-03: payload com qualquer erro NÃO entra no micro-cache — se o
+      // Neon cair por 2s, ninguém fica 45s preso em um catálogo vazio.
+      if (!payload.albumsError && !payload.tracksError && !payload.plansError && !payload.rentalsError) {
+        catalogCache.data = payload;
+        catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+      }
       return sendJson(res, 200, payload);
     } finally {
       catalogGenerating = null;
