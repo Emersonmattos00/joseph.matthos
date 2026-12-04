@@ -829,13 +829,45 @@ function requestTogglePlay() {
 
 function setupMediaSessionHandlers() {
   if (!('mediaSession' in navigator)) return;
+  // MS-01 (04/12/2026 — "todos os botões nas notificações"): conjunto
+  // completo de ações — a notificação de mídia do Android/Chrome passa a
+  // oferecer e responder: play, pause, anterior, próxima, -10s, +10s,
+  // seek-to (arrastar na notificação) e stop.
   [['play', () => requestPlay()],
    ['pause', () => requestPause()],
    ['nexttrack', () => window.playerNext(false)],
    ['previoustrack', () => window.playerPrev()],
-   ['seekbackward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.max(0, currentAudio.currentTime - (Number(d.seekOffset) || 10)); updateProgressUI(); } }],
-   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); updateProgressUI(); } }]
+   ['seekbackward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.max(0, currentAudio.currentTime - (Number(d.seekOffset) || 10)); updateProgressUI(); updatePositionState(); } }],
+   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); updateProgressUI(); updatePositionState(); } }],
+   ['seekto', (d) => {
+     if (currentAudio && Number.isFinite(currentAudio.duration) && Number.isFinite(d.seekTime)) {
+       currentAudio.currentTime = Math.max(0, Math.min(currentAudio.duration, Number(d.seekTime)));
+       updateProgressUI();
+       updatePositionState();
+     }
+   }],
+   ['stop', () => requestPause()]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
+}
+
+// MS-01: espelha a posição real do áudio para a notificação do sistema
+// (barra de progresso arrastável na tela de bloqueio/quick settings).
+function updatePositionState() {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: currentAudio.duration,
+      playbackRate: currentAudio.playbackRate || 1,
+      position: Math.max(0, Math.min(currentAudio.currentTime || 0, currentAudio.duration))
+    });
+  } catch (e) { /* estado mudou entre frames — ignora */ }
+}
+
+function syncMediaSessionState() {
+  if (!('mediaSession' in navigator)) return;
+  try { navigator.mediaSession.playbackState = currentAudio && !currentAudio.paused ? 'playing' : 'paused'; } catch {}
+  updatePositionState();
 }
 
 // ─── UI UPDATERS ───
@@ -981,6 +1013,7 @@ function attachPlaybackListeners(a) {
     if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     clearInterval(updateInterval);
     updateInterval = setInterval(() => { if (a !== currentAudio) return; updateProgressUI(); }, 250);
+    syncMediaSessionState(); // MS-01: notificação vira "tocando" + posição
   });
   a.addEventListener('pause', () => {
     if (a !== currentAudio) return;
@@ -991,8 +1024,11 @@ function attachPlaybackListeners(a) {
     clearInterval(updateInterval);
     setBuffering(false);
     try { updateProgressUI(); } catch (e) { console.warn(e); }
+    syncMediaSessionState(); // MS-01: notificação vira "pausado" + posição
   });
-  a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); } });
+  a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); updatePositionState(); } });
+  a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); } }); // MS-01
+  a.addEventListener('ratechange', () => { if (a === currentAudio) updatePositionState(); }); // MS-01
   a.addEventListener('ended', () => { if (a === currentAudio) window.playerNext(true); });
   a.addEventListener('waiting', () => { if (a === currentAudio) setBuffering(true); });
   a.addEventListener('playing', () => { if (a === currentAudio) setBuffering(false); });
