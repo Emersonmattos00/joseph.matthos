@@ -328,6 +328,9 @@ function applyPublicJson(json) {
   // de banco no servidor) — nesse caso a UI mostra indisponibilidade,
   // mesmo com ok:true.
   SITE._catalogError = json.albumsError === true;
+  // CAT-07 (05/12/2026 — "R$ 0 nos planos"): plansError=true significa que a
+  // consulta de planos falhou no servidor — a UI NÃO deve inventar preço.
+  SITE._plansUnavailable = json.plansError === true;
   SITE.content = json.content && typeof json.content === 'object'
     ? deepMerge(clone(DEFAULT_CONTENT), json.content)
     : clone(DEFAULT_CONTENT);
@@ -514,6 +517,10 @@ async function loadPublicData() {
     // flag para mostrar "catálogo indisponível" em vez de "nenhum álbum no
     // banco", que enganava o diagnóstico (API fora ≠ banco vazio).
     SITE._catalogError = true;
+    // CAT-07: sem carga bem-sucedida, os preços reais dos planos estão
+    // indisponíveis — o modal mostra "—" em vez de "R$ 0" (que parecia
+    // promoção/grátis e confundia o usuário).
+    SITE._plansUnavailable = true;
 
     // CAT-04: agenda a recuperação automática em segundo plano.
     scheduleCatalogRetries();
@@ -1188,7 +1195,16 @@ function renderPlans() {
   const plans = SITE.content?.planos?.plans || [];
   const currentPlan = SITE.user?.plan || 'free';
   const userIsPremium = currentPlan === 'premium' || currentPlan === 'anual';
-  grid.innerHTML = plans.map((p) => {
+  // CAT-07 (05/12/2026 — "R$ 0 nos planos"): preço de plano pago SEM dado da
+  // API é exibido como "—" (nunca "R$ 0", que parecia plano grátis). Quando a
+  // causa é indisponibilidade (API fora/plansError), um banner com botão
+  // "Tentar novamente" explica e oferece ação imediata.
+  const plansUnavailable = SITE._plansUnavailable === true;
+  const banner = plansUnavailable
+    ? '<div class="plans-unavailable-banner"><span>⚠ Não foi possível carregar os preços agora.</span>'
+      + '<button type="button" class="btn btn-outline" data-retry-plans>Tentar novamente</button></div>'
+    : '';
+  grid.innerHTML = banner + plans.map((p) => {
     let priceInfo = SITE.plans[p.id];
     if (!priceInfo && (p.id === 'premium' || p.id === 'anual')) {
       const foundId = Object.keys(SITE.plans).find((id) => SITE.plans[id].kind === p.id);
@@ -1203,7 +1219,9 @@ function renderPlans() {
     const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
     const planKind = priceInfo.kind || kindFromInterval || (p.id === 'premium' || p.id === 'anual' ? p.id : null);
     const available = priceInfo.available !== false && (p.id === 'free' || cents > 0);
-    const priceText = cents > 0 ? formatPrice(cents / 100) : 'R$ 0';
+    const isFreePlan = p.id === 'free';
+    const priceMissing = !isFreePlan && !(cents > 0);
+    const priceText = cents > 0 ? formatPrice(cents / 100) : (isFreePlan ? 'R$ 0' : '—');
     const suffixText = planKind === 'premium' || intervalUnit === 'month' ? '/mês' : planKind === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = SITE.user && (currentPlan === p.id || currentPlan === planKind);
     const isPaidPlan = planKind === 'premium' || planKind === 'anual' || p.id === 'premium' || p.id === 'anual';
@@ -1216,7 +1234,7 @@ function renderPlans() {
     return `<div class="plan-card ${p.featured ? 'featured' : ''} ${isCurrent ? 'is-current' : ''}">
       ${p.badge ? `<div class="plan-badge">${esc(p.badge)}</div>` : ''}
       <div class="plan-name">${esc(p.name)}</div>
-      <div class="plan-price">${esc(priceText)}<small>${esc(suffixText)}</small></div>
+      <div class="plan-price">${esc(priceText)}${priceMissing ? '<small class="plan-price-missing">preço não carregado</small>' : `<small>${esc(suffixText)}</small>`}</div>
       <p class="plan-desc">${esc(p.desc)}</p>
       <ul class="plan-features">${(p.features || []).map((f) => `<li class="${f.ok ? '' : 'no'}">${esc(f.text)}</li>`).join('')}</ul>
       <button class="btn ${p.featured ? 'btn-primary' : 'btn-outline'} btn-block" ${disabled ? 'disabled style="opacity:0.6;cursor:default;"' : dataAttrs}>${esc(ctaText)}</button>
@@ -1231,6 +1249,17 @@ function renderPlans() {
     if (btn.dataset.bound === '1') return;
     btn.dataset.bound = '1';
     btn.addEventListener('click', () => { closeModal('plansModal'); openManageModal(); });
+  });
+  // CAT-07: botão "Tentar novamente" do banner de preços indisponíveis.
+  grid.querySelectorAll('[data-retry-plans]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Recarregando...';
+      await retryCatalogNow();
+      renderPlans();
+    });
   });
 }
 
