@@ -188,7 +188,10 @@ body.player-page [role="slider"]:focus-visible {
   align-items: center;
   justify-content: center;
   min-height: 0;
-  padding: 0 1rem; /* SP-01: capa grande estilo Spotify (margem lateral curta) */
+  /* SP-01 / CV-01 (04/12/2026): capa grande estilo Spotify — no celular ela
+     ocupa praticamente a largura toda (margem lateral mínima de 0.5rem).
+     O teto de 58dvh continua protegendo os controles em telas baixas. */
+  padding: 0 0.5rem;
   margin-bottom: 0.75rem; /* Separa a capa do título */
 }
 
@@ -1267,22 +1270,31 @@ body.player-page [role="slider"]:focus-visible {
 
 /* Capa em telas com pouca altura */
 @media (max-height: 700px) and (max-width: 767px) {
+  /* CV-02 (04/12/2026 — "capa grande também com a barra de endereço"):
+     a capa deve ocupar ~95% da largura igual nas telas altas. Para isso
+     o teto sobe para 54dvh E recuperamos espaço vertical dos espaçamentos
+     ao redor dos controles — a capa cresce sem sobrepor nada. */
   .player-col--cover {
     flex: 1 1 auto;
     min-height: 0;
+    margin-bottom: 0.25rem; /* era 0.5rem — doa espaço p/ a capa */
   }
 
   .player-cover-wrap {
-    max-width: min(100%, 40dvh); /* SP-01: continua grande, mas reserva espaço p/ controles */
-    max-height: 40dvh;
+    max-width: min(100%, 54dvh);
+    max-height: 54dvh;
+  }
+
+  .player-col--controls {
+    padding-top: 0.25rem; /* era 0.5rem */
   }
 
   .player-track-info-center {
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.25rem; /* era 0.5rem */
   }
 
   .progress-container {
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.25rem; /* era 0.5rem */
   }
 }
 
