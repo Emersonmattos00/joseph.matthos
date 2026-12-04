@@ -438,6 +438,48 @@ function getRedis() {
   }
 }
 
+// ─── S-09 (auditoria 04/12/2026): fallback em memória do rate limit ───
+// Sem Upstash configurado (ou com o Redis fora do ar), o limiter fail-closed
+// devolvia 503 PERMANENTE para signup/login — a plataforma ficava sem
+// cadastro nem autenticação. Agora cai para uma janela deslizante em
+// memória (por instância) e o serviço continua de pé, com proteção
+// equivalente contra brute force em deployments de 1 instância.
+const _memRateBuckets = new Map();
+const _MEM_RATE_BUCKET_CAP = 5000;
+let _memRateLastSweep = 0;
+
+function memRateSweep(now) {
+  if (now - _memRateLastSweep < 60_000) return;
+  _memRateLastSweep = now;
+  const maxAge = 24 * 3600 * 1000;
+  for (const [k, arr] of _memRateBuckets) {
+    const alive = arr.filter((t) => t > now - maxAge);
+    if (alive.length === 0) _memRateBuckets.delete(k);
+    else _memRateBuckets.set(k, alive);
+  }
+}
+
+function memCheckAndIncrement(bucket, max, windowMs) {
+  const now = Date.now();
+  const windowStart = now - windowMs;
+  memRateSweep(now);
+
+  let arr = _memRateBuckets.get(bucket);
+  if (!arr) { arr = []; _memRateBuckets.set(bucket, arr); }
+  while (arr.length && arr[0] <= windowStart) arr.shift();
+
+  if (arr.length >= max || arr.length >= _MEM_RATE_BUCKET_CAP) {
+    const retryAfterMs = arr.length ? Math.max(arr[0] + windowMs - now, 1000) : windowMs;
+    return { limited: true, retryAfterMs, reason: 'rate_limited' };
+  }
+  arr.push(now);
+  return { limited: false, retryAfterMs: 0, reason: 'rate_limit_degraded' };
+}
+
+function memResetBucket(bucket) {
+  _memRateBuckets.delete(bucket);
+}
+
 async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options = {}) {
   const failClosed =
     options && typeof options === 'object'
@@ -456,10 +498,9 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
 
   const redis = getRedis();
   if (!redis) {
-    if (failClosed) {
-      return { limited: true, retryAfterMs: windowMs, reason: 'rate_limit_unavailable' };
-    }
-    return { limited: false, retryAfterMs: 0, reason: 'rate_limit_unavailable' };
+    // S-09: fallback em memória — não derruba o serviço quando o Upstash
+    // não está configurado. `failClosed` permanece aceito por compatibilidade.
+    return memCheckAndIncrement(bucket, max, windowMs);
   }
 
   try {
@@ -504,16 +545,15 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     }
     return { limited: false, retryAfterMs: 0, reason: null };
   } catch (err) {
-    console.warn('[_lib] rate limit falhou:', err.message);
-    if (failClosed) {
-      return { limited: true, retryAfterMs: windowMs, reason: 'rate_limit_error' };
-    }
-    return { limited: false, retryAfterMs: 0, reason: 'rate_limit_error' };
+    console.warn('[_lib] rate limit Redis falhou — usando fallback em memória:', err.message);
+    // S-09: erro do Redis não deve derrubar o serviço; degrada para memória.
+    return memCheckAndIncrement(bucket, max, windowMs);
   }
 }
 
 async function resetBucket(bucket) {
   if (typeof bucket !== 'string' || !bucket.trim() || bucket.length > 200) return;
+  memResetBucket(bucket);
   const redis = getRedis();
   if (!redis) return;
   try { await redis.del(`rl:${bucket}`); }
