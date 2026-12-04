@@ -13,6 +13,9 @@ const { sendJson } = require('./_lib');
 // DB-01 (04/12/2026): importa o estado de configuração do banco para responder
 // 503 JSON claro quando DATABASE_URL estiver ausente/inválida no ambiente.
 const { db, eq, and, asc, desc, inArray, DB_CONFIGURED } = require('./_db');
+// CAT-05 (05/12/2026): describeError monta a cadeia real da causa (Drizzle →
+// pg) para o log E para o campo `detail` do 500 — diagnóstico pelo navegador.
+const { runWithGuard, describeError } = require('./_runtime-guard');
 const { isIP } = require('node:net');
 const schema = require('./_db').schema;
 
@@ -638,7 +641,15 @@ const __apiHandler = async (req, res) => {
           return { __rentalsError: true };
         });
 
-      const [albumsRaw, contentRows, plansRaw, productsRaw] =
+      // CAT-05 (05/12/2026 — CORREÇÃO DA CAUSA RAIZ do "não está acessando o
+      // banco de dados"): a variável era desestruturada como `productsRaw`,
+      // mas usada abaixo como `rentalsRaw` — ReferenceError EM TODA requisição
+      // de catálogo, mesmo com o banco íntegro. O catch externo respondia
+      // 500 CATALOG_UNAVAILABLE ("Catálogo temporariamente indisponível"),
+      // enquanto /api/health seguia OK — por isso o diagnóstico confundia.
+      // Encontrado com harness local (scripts/test-public-handler.js):
+      // até o cenário "tudo OK" quebrava com `rentalsRaw is not defined`.
+      const [albumsRaw, contentRows, plansRaw, rentalsRaw] =
         await Promise.all([albumsPromise, contentPromise, plansPromise, rentalsPromise]);
 
       const albumsError = Boolean(albumsRaw && albumsRaw.__albumsError);
@@ -660,7 +671,10 @@ const __apiHandler = async (req, res) => {
       let tracksError = false;
       if (!albumsError) {
         try {
-          tracks = await getTracksPublic(albumIds);
+          const raw = await getTracksPublic(albumIds);
+          // CAT-05: saneia o result set — linha nula/não-objeto é descartada
+          // na fonte (byAlbum e Set de validação de aluguéis dependem disso).
+          tracks = Array.isArray(raw) ? raw.filter(t => t && typeof t === 'object') : [];
         } catch (err) {
           console.error('[public] Falha ao buscar faixas:', err.message);
           tracksError = true;
@@ -668,21 +682,37 @@ const __apiHandler = async (req, res) => {
       }
 
       const byAlbum = new Map();
+      // CAT-05: linha nula/inválida no result set é ignorada (não quebra o loop).
       for (const t of tracks) {
+        if (!t || typeof t !== 'object' || !t.albumId) continue;
         if (!byAlbum.has(t.albumId)) byAlbum.set(t.albumId, []);
         byAlbum.get(t.albumId).push(t);
       }
       const albumsWithTracks = albums.map(a => ({ ...a, tracks: byAlbum.get(a.id) || [] }));
 
       let content = {};
-      if (contentRows[0] && contentRows[0].data) content = filterPublicContent(contentRows[0].data);
+      // CAT-05: transformação blindada — dado editorial malformado degrada
+      // para {} (layout usa defaults) em vez de derrubar o catálogo com 500.
+      if (contentRows[0] && contentRows[0].data) {
+        try {
+          content = filterPublicContent(contentRows[0].data);
+        } catch (err) {
+          console.error('[public] Conteúdo editorial malformado (ignorado):', err.message);
+        }
+      }
 
       let plans = [];
       let plansError = false;
       if (plansRaw && plansRaw.__plansError) {
         plansError = true;
       } else if (Array.isArray(plansRaw)) {
-        plans = plansRaw.map(normalizePlan).filter(Boolean);
+        try {
+          plans = plansRaw.map(normalizePlan).filter(Boolean);
+        } catch (err) {
+          console.error('[public] Planos malformados (sinalizados):', err.message);
+          plans = [];
+          plansError = true;
+        }
       }
 
       let rentalPlans = [];
@@ -693,38 +723,49 @@ const __apiHandler = async (req, res) => {
         const validTracks = new Set(tracks.map(t => t.id));
         const validAlbums = new Set(albumIds);
 
-        rentalPlans = rentalsRaw
-          .filter(p => {
-            const hasT = Boolean(p.trackId);
-            const hasA = Boolean(p.albumId);
-            if (hasT === hasA) return false;
-            return hasT ? validTracks.has(p.trackId) : validAlbums.has(p.albumId);
-          })
-          .map(p => {
-            if (!validUuid(p.id)) return null;
-            const name = safeString(p.name, 120).trim();
-            const currency = (safeString(p.currency, 3) || 'BRL').toUpperCase();
-            const hours = toFiniteNumber(p.durationHours);
-            const cents = toFiniteNumber(p.priceCents);
+        // CAT-05: mapeamento blindado — produto de aluguel malformado é
+        // descartado (com flag) em vez de quebrar o catálogo inteiro.
+        try {
+          rentalPlans = rentalsRaw
+            .filter(p => {
+              const hasT = Boolean(p.trackId);
+              const hasA = Boolean(p.albumId);
+              if (hasT === hasA) return false;
+              return hasT ? validTracks.has(p.trackId) : validAlbums.has(p.albumId);
+            })
+            .map(p => {
+              if (!validUuid(p.id)) return null;
+              const name = safeString(p.name, 120).trim();
+              const currency = (safeString(p.currency, 3) || 'BRL').toUpperCase();
+              const hours = toFiniteNumber(p.durationHours);
+              const cents = toFiniteNumber(p.priceCents);
 
-            if (!name) return null;
-            if (!/^[A-Z]{3}$/.test(currency)) return null;
-            if (hours === null || !Number.isSafeInteger(hours) || hours <= 0) return null;
-            if (cents === null || !Number.isSafeInteger(cents) || cents <= 0) return null;
+              if (!name) return null;
+              if (!/^[A-Z]{3}$/.test(currency)) return null;
+              if (hours === null || !Number.isSafeInteger(hours) || hours <= 0) return null;
+              if (cents === null || !Number.isSafeInteger(cents) || cents <= 0) return null;
 
-            return {
-              id: p.id, label: name,
-              days: Math.floor(hours / 24), hours: hours % 24,
-              durationHours: hours, price: cents / 100, priceCents: cents,
-              currency, available: true,
-              trackId: p.trackId || null, albumId: p.albumId || null
-            };
-          })
-          .filter(Boolean);
+              return {
+                id: p.id, label: name,
+                days: Math.floor(hours / 24), hours: hours % 24,
+                durationHours: hours, price: cents / 100, priceCents: cents,
+                currency, available: true,
+                trackId: p.trackId || null, albumId: p.albumId || null
+              };
+            })
+            .filter(Boolean);
+        } catch (err) {
+          console.error('[public] Aluguéis malformados (sinalizados):', err.message);
+          rentalPlans = [];
+          rentalsError = true;
+        }
       }
 
       return {
         ok: true,
+        // CAT-05: carimbo de build — ao abrir /api/public no navegador é
+        // possível confirmar qual versão do backend está no ar.
+        build: '2026-12-05.1',
         content,
         albums: albumsWithTracks,
         tracks,
@@ -751,12 +792,20 @@ const __apiHandler = async (req, res) => {
     }
 
   } catch (err) {
-    console.error('[public] Erro crítico:', err.message);
-    return sendJson(res, 500, { ok: false, error: 'CATALOG_UNAVAILABLE' });
+    // CAT-05: o 500 agora carrega o motivo real (sanitizado — nunca expõe
+    // DATABASE_URL/credenciais). Abrir /api/public no navegador mostra a
+    // causa exata sem precisar dos Runtime Logs da Vercel.
+    const detail = describeError(err);
+    console.error('[public] Erro crítico:', detail);
+    return sendJson(res, 500, {
+      ok: false,
+      error: 'CATALOG_UNAVAILABLE',
+      detail: detail.slice(0, 600),
+      build: '2026-12-05.1'
+    });
   }
 };
 
 // RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
 // serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
-const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
-module.exports = async (req, res) => __runWithGuard('public', req, res, () => __apiHandler(req, res));
+module.exports = async (req, res) => runWithGuard('public', req, res, () => __apiHandler(req, res));
