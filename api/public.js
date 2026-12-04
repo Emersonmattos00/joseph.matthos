@@ -475,10 +475,24 @@ async function getTracksPublic(albumIds) {
 
 /* ─── Handler ────────────────────────────────────────────── */
 
+// PERF (04/12/2026 — "delays na página principal"): este endpoint era o
+// principal gargalo do site. Antes, CADA visita ao site disparava 5 consultas
+// SERIAIS ao Neon (banco remoto) e a resposta era no-store — o navegador
+// não guardava nada e a página ficava em branco até a última query voltar.
+// Agora:
+//   1. Consultas independentes rodam em paralelo (2 ondas em vez de 5 esperas);
+//   2. Payload do catálogo fica em micro-cache em memória por 45s — instância
+//      quente responde em ~1ms sem tocar no banco;
+//   3. Resposta usa Cache-Control público curto (stale-while-revalidate),
+//      permitindo reuso seguro pelo navegador/CDN.
+// Dados são 100% públicos (sem dado de usuário), por isso cache curto é seguro;
+// mudanças do painel aparecem para os visitantes em no máx. 45s + 60s de SWR.
+const CATALOG_CACHE_TTL_MS = 45_000;
+let catalogCache = { data: null, expiresAt: 0 };
+let catalogGenerating = null;
+
 const __apiHandler = async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method !== 'GET') {
@@ -506,13 +520,18 @@ const __apiHandler = async (req, res) => {
 
       if (!track) return sendJson(res, 404, { ok: false, error: 'TRACK_NOT_FOUND' });
 
-      const [album] = await db.select(albumFields()).from(schema.albums)
-        .where(and(eq(schema.albums.id, track.albumId), eq(schema.albums.published, true)))
-        .limit(1);
+      // PERF: álbum e tracklist são independentes entre si — rodam em paralelo.
+      const [albumResult, albumTracksResult] = await Promise.all([
+        db.select(albumFields()).from(schema.albums)
+          .where(and(eq(schema.albums.id, track.albumId), eq(schema.albums.published, true)))
+          .limit(1),
+        getTracksPublic([track.albumId])
+      ]);
 
+      const album = albumResult[0];
       if (!album) return sendJson(res, 404, { ok: false, error: 'ALBUM_NOT_FOUND' });
+      const albumTracks = albumTracksResult;
 
-      const albumTracks = await getTracksPublic([album.id]);
       const hasAudio = Boolean(track.streamKey || track.previewKey);
 
       return sendJson(res, 200, {
@@ -545,30 +564,29 @@ const __apiHandler = async (req, res) => {
       return sendJson(res, 200, { ok: true, album, tracks });
     }
 
-    const albums = await getAlbumsPublic();
-    const albumIds = albums.map(a => a.id);
-    const tracks = await getTracksPublic(albumIds);
-
-    const byAlbum = new Map();
-    for (const t of tracks) {
-      if (!byAlbum.has(t.albumId)) byAlbum.set(t.albumId, []);
-      byAlbum.get(t.albumId).push(t);
+    // ── Catálogo completo (GET /api/public sem parâmetros) ──
+    // PERF: micro-cache em memória com single-flight (evita "stampede" de
+    // consultas idênticas simultâneas na mesma instância).
+    const now = Date.now();
+    if (catalogCache.data && now < catalogCache.expiresAt) {
+      return sendJson(res, 200, catalogCache.data);
     }
-    const albumsWithTracks = albums.map(a => ({ ...a, tracks: byAlbum.get(a.id) || [] }));
-
-    let content = {};
-    try {
-      const [row] = await db.select({ data: schema.siteContent.data })
-        .from(schema.siteContent).where(eq(schema.siteContent.key, 'default')).limit(1);
-      if (row && row.data) content = filterPublicContent(row.data);
-    } catch (err) {
-      console.warn('[public] site_content indisponível:', err.message);
+    if (catalogGenerating) {
+      return sendJson(res, 200, await catalogGenerating);
     }
 
-    let plans = [];
-    let plansError = false;
-    try {
-      const raw = await db.select({
+    catalogGenerating = (async () => {
+      // Onda 1 — consultas totalmente independentes em paralelo:
+      // álbuns, conteúdo editorial, planos de assinatura e produtos de aluguel.
+      // (Antes: 5 awaits SERIAIS = latência somada a cada round-trip do Neon.)
+      const albumsPromise = getAlbumsPublic();
+      const contentPromise = db.select({ data: schema.siteContent.data })
+        .from(schema.siteContent).where(eq(schema.siteContent.key, 'default')).limit(1)
+        .catch((err) => {
+          console.warn('[public] site_content indisponível:', err.message);
+          return [];
+        });
+      const plansPromise = db.select({
         id: schema.plans.id,
         name: schema.plans.name,
         priceCents: schema.plans.priceCents,
@@ -577,18 +595,12 @@ const __apiHandler = async (req, res) => {
         intervalCount: schema.plans.intervalCount
       }).from(schema.plans)
         .where(eq(schema.plans.active, true))
-        .orderBy(asc(schema.plans.priceCents), asc(schema.plans.createdAt), asc(schema.plans.id));
-
-      plans = raw.map(normalizePlan).filter(Boolean);
-    } catch (err) {
-      console.error('[public] Falha ao buscar planos:', err.message);
-      plansError = true;
-    }
-
-    let rentalPlans = [];
-    let rentalsError = false;
-    try {
-      const products = await db.select({
+        .orderBy(asc(schema.plans.priceCents), asc(schema.plans.createdAt), asc(schema.plans.id))
+        .catch((err) => {
+          console.error('[public] Falha ao buscar planos:', err.message);
+          return { __plansError: true };
+        });
+      const rentalsPromise = db.select({
         id: schema.rentalProducts.id,
         trackId: schema.rentalProducts.trackId,
         albumId: schema.rentalProducts.albumId,
@@ -602,54 +614,95 @@ const __apiHandler = async (req, res) => {
           asc(schema.rentalProducts.sortOrder),
           asc(schema.rentalProducts.durationHours),
           asc(schema.rentalProducts.id)
-        );
+        )
+        .catch((err) => {
+          console.error('[public] Falha ao buscar aluguéis:', err.message);
+          return { __rentalsError: true };
+        });
 
-      const validTracks = new Set(tracks.map(t => t.id));
-      const validAlbums = new Set(albumIds);
+      const [albums, contentRows, plansRaw, productsRaw] =
+        await Promise.all([albumsPromise, contentPromise, plansPromise, rentalsPromise]);
 
-      rentalPlans = products
-        .filter(p => {
-          const hasT = Boolean(p.trackId);
-          const hasA = Boolean(p.albumId);
-          if (hasT === hasA) return false;
-          return hasT ? validTracks.has(p.trackId) : validAlbums.has(p.albumId);
-        })
-        .map(p => {
-          if (!validUuid(p.id)) return null;
-          const name = safeString(p.name, 120).trim();
-          const currency = (safeString(p.currency, 3) || 'BRL').toUpperCase();
-          const hours = toFiniteNumber(p.durationHours);
-          const cents = toFiniteNumber(p.priceCents);
+      // Onda 2 — faixas dependem dos albumIds (a única dependência real).
+      const albumIds = albums.map(a => a.id);
+      const tracks = await getTracksPublic(albumIds);
 
-          if (!name) return null;
-          if (!/^[A-Z]{3}$/.test(currency)) return null;
-          if (hours === null || !Number.isSafeInteger(hours) || hours <= 0) return null;
-          if (cents === null || !Number.isSafeInteger(cents) || cents <= 0) return null;
+      const byAlbum = new Map();
+      for (const t of tracks) {
+        if (!byAlbum.has(t.albumId)) byAlbum.set(t.albumId, []);
+        byAlbum.get(t.albumId).push(t);
+      }
+      const albumsWithTracks = albums.map(a => ({ ...a, tracks: byAlbum.get(a.id) || [] }));
 
-          return {
-            id: p.id, label: name,
-            days: Math.floor(hours / 24), hours: hours % 24,
-            durationHours: hours, price: cents / 100, priceCents: cents,
-            currency, available: true,
-            trackId: p.trackId || null, albumId: p.albumId || null
-          };
-        })
-        .filter(Boolean);
-    } catch (err) {
-      console.error('[public] Falha ao buscar aluguéis:', err.message);
-      rentalsError = true;
+      let content = {};
+      if (contentRows[0] && contentRows[0].data) content = filterPublicContent(contentRows[0].data);
+
+      let plans = [];
+      let plansError = false;
+      if (plansRaw && plansRaw.__plansError) {
+        plansError = true;
+      } else if (Array.isArray(plansRaw)) {
+        plans = plansRaw.map(normalizePlan).filter(Boolean);
+      }
+
+      let rentalPlans = [];
+      let rentalsError = false;
+      if (rentalsRaw && rentalsRaw.__rentalsError) {
+        rentalsError = true;
+      } else if (Array.isArray(rentalsRaw)) {
+        const validTracks = new Set(tracks.map(t => t.id));
+        const validAlbums = new Set(albumIds);
+
+        rentalPlans = rentalsRaw
+          .filter(p => {
+            const hasT = Boolean(p.trackId);
+            const hasA = Boolean(p.albumId);
+            if (hasT === hasA) return false;
+            return hasT ? validTracks.has(p.trackId) : validAlbums.has(p.albumId);
+          })
+          .map(p => {
+            if (!validUuid(p.id)) return null;
+            const name = safeString(p.name, 120).trim();
+            const currency = (safeString(p.currency, 3) || 'BRL').toUpperCase();
+            const hours = toFiniteNumber(p.durationHours);
+            const cents = toFiniteNumber(p.priceCents);
+
+            if (!name) return null;
+            if (!/^[A-Z]{3}$/.test(currency)) return null;
+            if (hours === null || !Number.isSafeInteger(hours) || hours <= 0) return null;
+            if (cents === null || !Number.isSafeInteger(cents) || cents <= 0) return null;
+
+            return {
+              id: p.id, label: name,
+              days: Math.floor(hours / 24), hours: hours % 24,
+              durationHours: hours, price: cents / 100, priceCents: cents,
+              currency, available: true,
+              trackId: p.trackId || null, albumId: p.albumId || null
+            };
+          })
+          .filter(Boolean);
+      }
+
+      return {
+        ok: true,
+        content,
+        albums: albumsWithTracks,
+        tracks,
+        plans,
+        rentalPlans,
+        plansError,
+        rentalsError
+      };
+    })();
+
+    try {
+      const payload = await catalogGenerating;
+      catalogCache.data = payload;
+      catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+      return sendJson(res, 200, payload);
+    } finally {
+      catalogGenerating = null;
     }
-
-    return sendJson(res, 200, {
-      ok: true,
-      content,
-      albums: albumsWithTracks,
-      tracks,
-      plans,
-      rentalPlans,
-      plansError,
-      rentalsError
-    });
 
   } catch (err) {
     console.error('[public] Erro crítico:', err.message);
