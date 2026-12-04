@@ -390,15 +390,11 @@ async function tryRefreshSession() {
 }
 
 async function loadUser() {
-  if (!isProductionMode()) {
-    SITE.user = null;
-    SITE.rentals = [];
-    const loginBtn = document.getElementById('loginBtn');
-    const signupBtn = document.getElementById('signupBtn');
-    if (loginBtn) loginBtn.style.display = 'none';
-    if (signupBtn) signupBtn.style.display = 'none';
-    return;
-  }
+  // D-01 (auditoria 04/12/2026): o guard de "modo não produção" anulava a
+  // sessão em localhost — logo após o cadastro, loadUser() sobrescrevia
+  // SITE.user com null e a interface nunca mostrava o usuário logado
+  // (chip, plano, aluguéis). A API de sessão funciona em qualquer host
+  // (cookies httpOnly), então o carregamento passa a ser uniforme.
   try {
     let r = await fetch('/api/auth?action=me', { credentials: 'include' });
     if (r.status === 401) {
