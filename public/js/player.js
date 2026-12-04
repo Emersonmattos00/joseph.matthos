@@ -374,6 +374,7 @@ function clearPlayerUI() {
     if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   } catch (e) { console.warn(e); }
   try { resetProgressUI(); } catch (e) { console.warn(e); }
+  try { const lc = document.getElementById('lyricsContent'); if (lc) lc.innerHTML = '<p class="lyrics-empty">Nenhuma letra sincronizada.</p>'; } catch (e) { console.warn(e); } // LYR-01
   try { if ('mediaSession' in navigator) navigator.mediaSession.metadata = null; } catch (e) { console.warn(e); }
 }
 
@@ -406,6 +407,7 @@ async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerTo
 
   if (snapshot.trackMeta) {
     try { updatePlayerUI(snapshot.trackMeta); } catch (e) { console.warn(e); }
+    try { renderLyrics(snapshot.trackMeta); } catch (e) { console.warn(e); } // LYR-01: restaura a letra junto com o snapshot
   }
   try { renderCurrentCatalog(snapshot.trackId); } catch (e) { console.warn(e); }
 
@@ -1003,6 +1005,45 @@ function attemptPlay(audioEl) {
     });
 }
 
+// ─── LYR-01: LETRA SINCRONIZADA ───
+function renderLyrics(meta) {
+  const container = document.getElementById('lyricsContent');
+  if (!container) return;
+  const lyrics = Array.isArray(meta?.lyrics) ? meta.lyrics : [];
+  if (!lyrics.length) {
+    container.innerHTML = '<p class="lyrics-empty">Nenhuma letra cadastrada.</p>';
+    return;
+  }
+  container.innerHTML = lyrics.map((line, i) =>
+    `<button type="button" class="lyric-line" data-lyric-index="${i}" data-lyric-time="${Number(line?.time) || 0}">${esc(line?.text)}</button>`
+  ).join('');
+  syncLyricsHighlight();
+}
+
+// Destaca a linha da letra correspondente ao tempo atual do áudio.
+// Letras sem timestamp (time=null → data-lyric-time=0) não são destacadas:
+// sem marcação de tempo não há como saber qual linha toca em cada momento.
+function syncLyricsHighlight() {
+  const container = document.getElementById('lyricsContent');
+  if (!container) return;
+  const lines = container.querySelectorAll('.lyric-line');
+  if (!lines.length) return;
+  const lyrics = Array.isArray(currentTrackMeta?.lyrics) ? currentTrackMeta.lyrics : [];
+  const hasTimestamps = lyrics.some((l) => (Number(l?.time) || 0) > 0);
+  const t = currentAudio?.currentTime || 0;
+  let active = -1;
+  if (hasTimestamps) {
+    for (let i = 0; i < lyrics.length && i < lines.length; i++) {
+      if ((Number(lyrics[i]?.time) || 0) <= t) active = i;
+      else break;
+    }
+  }
+  lines.forEach((line, i) => line.classList.toggle('active', i === active));
+  if (active >= 0 && lines[active].scrollIntoView) {
+    try { lines[active].scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { /* ignora */ }
+  }
+}
+
 // ─── AUDIO LISTENERS ───
 function attachPlaybackListeners(a) {
   a.addEventListener('play', () => {
@@ -1027,8 +1068,12 @@ function attachPlaybackListeners(a) {
     syncMediaSessionState(); // MS-01: notificação vira "pausado" + posição
   });
   a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); updatePositionState(); } });
-  a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); } }); // MS-01
+  a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); try { syncLyricsHighlight(); } catch (e) { console.warn(e); } } }); // MS-01 + LYR-01
   a.addEventListener('ratechange', () => { if (a === currentAudio) updatePositionState(); }); // MS-01
+  a.addEventListener('timeupdate', () => { // LYR-01: mantém a letra sincronizada com a reprodução
+    if (a !== currentAudio) return;
+    try { syncLyricsHighlight(); } catch (e) { console.warn(e); }
+  });
   a.addEventListener('ended', () => { if (a === currentAudio) window.playerNext(true); });
   a.addEventListener('waiting', () => { if (a === currentAudio) setBuffering(true); });
   a.addEventListener('playing', () => { if (a === currentAudio) setBuffering(false); });
@@ -1065,6 +1110,10 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
     if (normalizeTrackId(meta.id) !== trackId) throw new Error('ID incompatível.');
 
     trackMeta = { ...meta, coverUrl: normalizeCoverUrl(meta.coverUrl) };
+    // LYR-01 (05/12/2026): preserva a letra vinda da API no meta do player.
+    // O spread acima já a copia; o guard explícito documenta o contrato e
+    // mantém a letra caso o spread seja substituído por campos nomeados.
+    if (Array.isArray(meta.lyrics)) trackMeta.lyrics = meta.lyrics;
     let playbackContext = null;
 
     if (contextHint && isValidPlaybackContext(contextHint)) {
@@ -1217,6 +1266,7 @@ async function commitTrack(prepared, autoplay, operationId, navigationToken, res
     try { attachPlaybackListeners(currentAudio); } catch (e) { console.warn(e); }
     try { setBuffering(false); } catch (e) { console.warn(e); }
     try { updatePlayerUI(currentTrackMeta); } catch (e) { console.warn(e); }
+    try { renderLyrics(currentTrackMeta); } catch (e) { console.warn(e); } // LYR-01: renderiza a letra da faixa
     try { resetProgressUI(); } catch (e) { console.warn(e); }
     try { renderCurrentCatalog(prepared.trackId); } catch (e) { console.warn(e); }
     // O mini-player aparece no ato quando a reprodução começa fora da aba player
@@ -1483,7 +1533,7 @@ window.toggleShuffle = () => {
   if (shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, currentTrackId);
   else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; shuffleQueueContextKey = null; ++shuffleQueueVersion; }
   syncShuffleRepeatButtons();
-  showToast(shuffleEnabled ? 'Aleatório do' : 'Aleatório desdo');
+  showToast(shuffleEnabled ? 'Aleatório ativado' : 'Aleatório desativado');
 };
 window.toggleRepeat = () => {
   if (repeatMode === 'off') repeatMode = 'all';
@@ -1585,8 +1635,8 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
-      ? ``
-      : '';
+      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
+      : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
     if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
