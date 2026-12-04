@@ -3525,3 +3525,156 @@ section[aria-labelledby="destaqueTitle"] {
   .radio-actions { flex-direction: column; }
   .radio-play, .radio-stop { width: 100%; justify-content: center; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   CAT-06 (04/12/2026) — Caixa de erro do catálogo + botão "Tentar novamente"
+   ═══════════════════════════════════════════════════════════════════ */
+.catalog-error-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: #fff;
+  width: 100%;
+}
+.catalog-error-box p { margin: 0; }
+.catalog-error-hint { color: #a7a7a7; font-size: 0.85rem; }
+.catalog-retry-btn {
+  margin-top: 0.5rem;
+  padding: 0.65rem 1.8rem;
+  border-radius: 30px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.88rem;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+  min-height: 44px; /* alvo de toque confortável no celular */
+}
+.catalog-retry-btn:hover,
+.catalog-retry-btn:focus-visible { background: var(--accent); color: #0b0a0c; }
+
+/* A caixa de erro pode ser movida para dentro do carrossel pelo
+   initCarousels (CAT-05) — nesse caso deve ocupar a largura INTEIRA do
+   track, não caber numa coluna de card (220px). */
+.amz-carousel-track > .catalog-error-box {
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  flex: 1 1 100% !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MOBILE — capa do álbum ocupando o espaço todo (pedido do usuário)
+   No celular, cada card do carrossel de lançamentos passa a ocupar a
+   largura total da tela: a capa fica grande (quadrada, borda a borda
+   do conteúdo), no lugar das miniaturas de 220px.
+   ═══════════════════════════════════════════════════════════════════ */
+@media (max-width: 640px) {
+  /* Um card por "tela" do carrossel: largura total disponível */
+  .amz-carousel-track > * {
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+  }
+  .amz-carousel-track {
+    scroll-snap-type: x mandatory;
+    gap: 1.25rem;
+  }
+  /* Capa: ocupa a largura inteira do card (sem teto de 220px) */
+  .amz-carousel-track .spotify-card-cover,
+  .amz-carousel-track .album-card__cover {
+    max-height: none !important;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 12px !important;
+  }
+  .amz-carousel-track .spotify-card-title {
+    font-size: 1.05rem !important;
+    -webkit-line-clamp: 2 !important;
+    line-clamp: 2 !important;
+    white-space: normal !important;
+  }
+  .amz-carousel-track .spotify-card-sub {
+    font-size: 0.85rem !important;
+  }
+  /* No celular a navegação é por gesto (swipe); setas desnecessárias */
+  .amz-carousel .amz-arrow,
+  .section-amz-nav .amz-arrow { display: none !important; }
+
+  /* Grade da discografia (aba do artista): 1 coluna — capa ocupa a
+     largura toda, igual ao carrossel acima. */
+  #discographyContainer > .album-grid,
+  #discographyContainer .album-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1.75rem 0 !important;
+  }
+  #discographyContainer .album-card__cover { border-radius: 12px !important; }
+  #discographyContainer .album-card__title { font-size: 1.05rem !important; }
+  #discographyContainer .album-card__meta { font-size: 0.85rem !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   NB-01 (04/12/2026) — Toast com botões (fechar + ações)
+   "Todos os botões nas notificações": notificações passam a ter botão
+   de fechar, espaço para botões de ação e layout toque-amigável.
+   ═══════════════════════════════════════════════════════════════════ */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  max-width: min(92vw, 480px);
+}
+.toast.show { pointer-events: auto; }
+.toast #toastMsg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+.toast-action-btn {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 30px;
+  padding: 0.35rem 0.95rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 36px;
+  transition: background 0.15s, color 0.15s;
+}
+.toast-action-btn.primary { background: var(--accent); color: #0b0a0c; }
+.toast-action-btn:hover { filter: brightness(1.1); }
+.toast-close {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.toast-close:hover { background: rgba(255, 255, 255, 0.18); }
+@media (max-width: 480px) {
+  .toast {
+    flex-wrap: wrap;
+    border-radius: 18px;
+    padding: 0.85rem 1rem;
+    left: 4vw;
+    right: 4vw;
+    width: 92vw;
+    max-width: none;
+    transform: translateY(20px);
+  }
+  .toast.show { transform: translateY(0); }
+  /* Mensagem em linha própria (acompanha o ícone); botões na linha de baixo */
+  .toast #toastMsg { flex: 1; min-width: 0; }
+  .toast-actions { flex: 1 1 100%; display: flex; gap: 0.6rem; }
+  .toast-action-btn { flex: 1; padding: 0.55rem 0.9rem; }
+  .toast-close { position: absolute; top: 8px; right: 8px; }
+}
