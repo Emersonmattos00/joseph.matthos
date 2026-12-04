@@ -10,7 +10,9 @@
    ============================================================ */
 
 const { sendJson } = require('./_lib');
-const { db, eq, and, asc, desc, inArray } = require('./_db');
+// DB-01 (04/12/2026): importa o estado de configuração do banco para responder
+// 503 JSON claro quando DATABASE_URL estiver ausente/inválida no ambiente.
+const { db, eq, and, asc, desc, inArray, DB_CONFIGURED } = require('./_db');
 const { isIP } = require('node:net');
 const schema = require('./_db').schema;
 
@@ -500,6 +502,14 @@ const __apiHandler = async (req, res) => {
     return sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
+  // DB-01: sem DATABASE_URL configurada, responde 503 JSON com código
+  // diagnosticável (visível em /api/health) em vez de estourar erro 500
+  // genérico / FUNCTION_INVOCATION_FAILED.
+  if (!DB_CONFIGURED) {
+    console.error('[public] DATABASE_URL não configurada neste ambiente.');
+    return sendJson(res, 503, { ok: false, error: 'DATABASE_NOT_CONFIGURED' });
+  }
+
   const trackId = req.query?.track;
   const albumId = req.query?.album;
 
@@ -634,6 +644,15 @@ const __apiHandler = async (req, res) => {
       const albumsError = Boolean(albumsRaw && albumsRaw.__albumsError);
       const albums = albumsError ? [] : albumsRaw;
 
+      // BUG-FIX (04/12/2026 — "ainda não mostra os álbuns"): albumIds era
+      // declarado DENTRO do if (!albumsError) mas era usado mais abaixo no
+      // processamento dos produtos de aluguel. Quando a consulta de álbuns
+      // falhava e a de aluguéis succeedia, isso lançava ReferenceError e o
+      // endpoint respondia 500 — exatamente o "Catálogo temporariamente
+      // indisponível" que o usuário via. Agora é sempre calculado (albums
+      // já é [] em caso de erro, então é seguro).
+      const albumIds = albums.map(a => a.id);
+
       // Onda 2 — faixas dependem dos albumIds (a única dependência real).
       // CAT-03: falha transitória aqui não derruba o catálogo — retorna vazio
       // com flag, e os álbuns (capa/título) continuam visíveis no site.
@@ -641,7 +660,6 @@ const __apiHandler = async (req, res) => {
       let tracksError = false;
       if (!albumsError) {
         try {
-          const albumIds = albums.map(a => a.id);
           tracks = await getTracksPublic(albumIds);
         } catch (err) {
           console.error('[public] Falha ao buscar faixas:', err.message);
