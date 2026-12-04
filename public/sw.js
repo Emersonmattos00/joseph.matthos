@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v26'; // BUMP: preço por faixa corrigido (P-03) + boot resiliente (P-02) + sufixos de plano (P-04)
+const CACHE_VERSION = 'jm-v27'; // BUMP: player sem "Carregando faixa..." preso (P-06) + sessão em localhost (D-01)
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
