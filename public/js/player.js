@@ -474,7 +474,7 @@ async function renderAlbumsTab() {
     container.style.opacity = '0.6';
   }
   try {
-    const res = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
+    const res = await fetch('/api/public', { signal: ctrl.signal });
     if (!res.ok) throw new Error('Falha de rede');
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
@@ -1046,7 +1046,7 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
       const albumId = normalizeTrackId(meta.albumId);
       if (albumId) {
         try {
-          const ar = await fetch(`/api/public?album=${encodeURIComponent(albumId)}&t=${Date.now()}`, { signal });
+          const ar = await fetch(`/api/public?album=${encodeURIComponent(albumId)}`, { signal });
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
           if (ar.status === 404) throw new AlbumError('Álbum não encontrado.', 'not-found');
           else if (ar.status === 401 || ar.status === 403) throw new AlbumError('Acesso negado ao álbum.', 'auth');
@@ -1500,7 +1500,7 @@ function fetchRadioPlan() {
 }
 async function buildRadioTracks() {
   const ctrl = createCatalogRequest();
-  const res = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
+  const res = await fetch('/api/public', { signal: ctrl.signal });
   if (!res.ok) throw new Error('Não foi possível carregar a discografia.');
   const data = await res.json();
   if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
@@ -1617,7 +1617,7 @@ let _subInFlight = false;
 async function getPlayerCatalog() {
   const now = Date.now();
   if (_playerCatalog && now - _playerCatalogAt < 60000) return _playerCatalog;
-  const res = await fetch(`/api/public?t=${now}`, { cache: 'no-store' });
+  const res = await fetch('/api/public');
   if (!res.ok) throw new Error('Falha ao carregar catálogo.');
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || 'Catálogo indisponível.');
@@ -2083,7 +2083,7 @@ window.abrirAlbum = async (albumId) => {
   switchTab('music');
   setCatalogLoading(true);
   try {
-    const res = await fetch(`/api/public?album=${encodeURIComponent(albumId)}&t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
+    const res = await fetch(`/api/public?album=${encodeURIComponent(albumId)}`, { signal: ctrl.signal });
     if (!res.ok) throw new Error('Falha de rede');
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
@@ -2143,7 +2143,7 @@ window.abrirPlaylist = async (playlistId) => {
   try {
     const covers = new Map();
     try {
-      const cr = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
+      const cr = await fetch('/api/public', { signal: ctrl.signal });
       if (cr.ok) {
         const cd = await cr.json();
         if (cd.ok && Array.isArray(cd.albums)) cd.albums.forEach(a => {
