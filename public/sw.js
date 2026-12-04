@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v28'; // BUMP (PERF 04/12/2026): boot com snapshot instantâneo + sem Font Awesome + admin sob demanda. Sem isto, visitantes continuariam com o site.js antigo cacheado.
+const CACHE_VERSION = 'jm-v29'; // BUMP (CAT/CV/MS 04/12/2026): catálogo resiliente (sem 500 + auto-retry), capa grande no celular, MediaSession completo. Sem isto, visitantes continuariam com os assets antigos cacheados.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
