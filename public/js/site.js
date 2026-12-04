@@ -303,11 +303,31 @@ function deepMerge(target, source) {
 // ─────────────────────────────────────────────────────────────
 // PERF: aplica o payload de /api/public no estado SITE (usado pelo boot para
 // pintura instantânea via snapshot e pela carga em segundo plano).
+// CAT-04: re-renderiza as seções do catálogo após uma recuperação via retry
+// (mesmos passos do boot, cada um isolado — render é idempotente).
+// site.js é um ES module: as funções vivem no escopo do módulo (não em
+// window), então a lista referencia as próprias funções diretamente.
+function rerenderCatalogSections() {
+  const steps = [
+    applyContentToSite, renderDiscography, renderPlaylists,
+    renderArtistHero, renderArtistStats, renderSpotifySections,
+    () => applyArtistTabFilter(SITE.artistTab || 'todos'),
+    initCarousels
+  ];
+  for (const fn of steps) {
+    try { if (typeof fn === 'function') fn(); }
+    catch (err) { console.warn(`[public] re-render falhou em ${fn.name || 'passo'}:`, err); }
+  }
+}
+
 function applyPublicJson(json) {
   // CAT-01 (04/12/2026 — "nenhum álbum encontrado no banco"): uma carga
   // bem-sucedida limpa a flag de erro, para que "0 álbuns" significue de
   // fato "nenhum álbum publicado no banco" e não uma falha de rede antiga.
-  SITE._catalogError = false;
+  // CAT-03: a API pode também informar albumsError=true (falha transitória
+  // de banco no servidor) — nesse caso a UI mostra indisponibilidade,
+  // mesmo com ok:true.
+  SITE._catalogError = json.albumsError === true;
   SITE.content = json.content && typeof json.content === 'object'
     ? deepMerge(clone(DEFAULT_CONTENT), json.content)
     : clone(DEFAULT_CONTENT);
@@ -398,28 +418,69 @@ function applyPublicJson(json) {
   // "Álbum inteiro" fica desabilitada.
 }
 
+async function fetchPublicCatalog() {
+  // PERF (04/12/2026): sem "?t=Date.now()" e sem cache:'no-store' — o
+  // cache-buster forçava uma ida completa ao banco a CADA visita. A API
+  // agora define Cache-Control público curto + micro-cache no servidor,
+  // e o snapshot em sessionStorage cobre a pintura instantânea.
+  const response = await fetch('/api/public', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.`);
+  }
+
+  const json = await response.json();
+
+  if (!json || json.ok !== true) {
+    throw new Error(json?.error || 'Resposta inválida da API pública.');
+  }
+
+  // CAT-03: albumsError=true significa que a consulta de álbuns falhou
+  // no servidor (Neon transitório). Tratamos como falha para o usuário
+  // (aviso de indisponibilidade) e tentamos novamente em segundo plano.
+  if (json.albumsError === true) {
+    throw new Error('CATALOG_ALBUMS_ERROR');
+  }
+
+  return json;
+}
+
+// CAT-04 (04/12/2026): auto-retry EM SEGUNDO PLANO com backoff — quedas
+// transitórias do Neon (cold start, instabilidade de rede) se resolvem
+// sozinhas em até ~21s sem o usuário recarregar a página. Importante:
+// os retries NUNCA bloqueiam o boot — a primeira pintura acontece com o
+// snapshot/default imediatamente, e a recuperação re-renderiza as seções.
+let catalogRetryTimer = null;
+function scheduleCatalogRetries() {
+  if (catalogRetryTimer) return; // já existe uma fila de tentativas em curso
+  const RETRY_DELAYS_MS = [3000, 6000, 12000];
+  let i = 0;
+  const tick = async () => {
+    catalogRetryTimer = null;
+    try {
+      const json = await fetchPublicCatalog();
+      applyPublicJson(json);
+      SITE._catalogHydrated = false;
+      saveCatalogSnapshot(json);
+      rerenderCatalogSections();
+      console.log(`[public] catálogo recuperado automaticamente (retry ${i + 1})`);
+    } catch (err) {
+      console.error(`[public] retry ${i + 1} falhou:`, err.message);
+      i++;
+      if (i < RETRY_DELAYS_MS.length) catalogRetryTimer = setTimeout(tick, RETRY_DELAYS_MS[i]);
+      else console.warn('[public] catálogo indisponível após todas as tentativas.');
+    }
+  };
+  catalogRetryTimer = setTimeout(tick, RETRY_DELAYS_MS[0]);
+}
+
 async function loadPublicData() {
   try {
-    // PERF (04/12/2026): sem "?t=Date.now()" e sem cache:'no-store' — o
-    // cache-buster forçava uma ida completa ao banco a CADA visita. A API
-    // agora define Cache-Control público curto + micro-cache no servidor,
-    // e o snapshot em sessionStorage cobre a pintura instantânea.
-    const response = await fetch('/api/public', {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.`);
-    }
-
-    const json = await response.json();
-
-    if (!json || json.ok !== true) {
-      throw new Error(json?.error || 'Resposta inválida da API pública.');
-    }
-
+    const json = await fetchPublicCatalog();
     applyPublicJson(json);
     SITE._catalogHydrated = false;
     saveCatalogSnapshot(json);
@@ -429,6 +490,10 @@ async function loadPublicData() {
     // flag para mostrar "catálogo indisponível" em vez de "nenhum álbum no
     // banco", que enganava o diagnóstico (API fora ≠ banco vazio).
     SITE._catalogError = true;
+
+    // CAT-04: agenda a recuperação automática em segundo plano.
+    scheduleCatalogRetries();
+
     // PERF: se já pintamos com o snapshot local, NÃO apagamos o que está na
     // tela por causa de uma falha transitória de rede — o visitante continua
     // vendo o catálogo (dados públicos) em vez de uma página vazia.
@@ -869,7 +934,27 @@ function initCarousels() {
 
     const grid = section.querySelector('.amz-grid');
     if (!grid) return;
-    if (grid.dataset.carouselInit === '1') return;
+
+    // CAT-05 (04/12/2026): modo não-destrutivo — a grade original PERMANECE
+    // no DOM (escondida) como fonte de dados. Antes, grid.remove() apagava
+    // #gridLancamentos depois do boot, e a recuperação automática do catálogo
+    // (CAT-04) não tinha mais onde pintar. Agora: re-render escreve na grade
+    // escondida e a chamada seguinte ao initCarousels sincroniza o carrossel.
+    if (grid.dataset.carouselInit === '1') {
+      // MODO REFRESH: sincroniza o track visível com o novo conteúdo da grade.
+      // Só age quando a grade tem conteúdo NOVO (re-render da recuperação);
+      // um refresh com grade vazia é no-op — não pode limpar o track, porque
+      // após o 1º init a grade fica vazia (os cards moram no track).
+      const track = section.querySelector('.amz-carousel-track');
+      if (!track) return;
+      const fresh = Array.from(grid.children);
+      if (fresh.length === 0) return;
+      Array.from(track.children).forEach((c) => c.remove());
+      fresh.forEach((child) => track.appendChild(child));
+      grid.style.display = 'none';
+      track.dispatchEvent(new Event('scroll')); // atualiza setas
+      return;
+    }
     grid.dataset.carouselInit = '1';
 
     const wrapper = document.createElement('div');
@@ -881,7 +966,9 @@ function initCarousels() {
     wrapper.appendChild(track);
 
     Array.from(grid.children).forEach((child) => track.appendChild(child));
-    grid.remove();
+    // CAT-05: esconde a grade sem removê-la (era grid.remove()).
+    grid.style.display = 'none';
+    wrapper.appendChild(grid);
 
     const prevBtn = nav.querySelector('[data-carousel-prev]') || nav.querySelectorAll('.amz-arrow')[0];
     const nextBtn = nav.querySelector('[data-carousel-next]') || nav.querySelectorAll('.amz-arrow')[1];
