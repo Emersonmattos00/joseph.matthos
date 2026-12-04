@@ -1,4 +1,4 @@
-https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev/premium/mentalidadedeourov5/a-quest%C3%A3o-e-full.mp3// js/player.js — v33.6 (Curtida apenas no miniplayer)
+// js/player.js — v33.6 (Curtida apenas no miniplayer)
 'use strict';
 
 const DEFAULT_COVER = '/assets/img/tema.webp';
