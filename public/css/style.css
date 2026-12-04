@@ -700,7 +700,7 @@ header.amz-header {
 }
 .discography-track-card .track-index {
   font-size: 0.85rem;
-  color: rgba(212, 175, 55, 0.78); /* C-07: contraste AA (~5.5:1) */
+  color: rgba(212, 175, 55, 0.55);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -740,7 +740,7 @@ header.amz-header {
 .discography-track-card.playing .track-title { font-weight: 700; color: #f0d98f; }
 .discography-track-card .track-duration {
   font-size: 0.78rem;
-  color: rgba(212, 175, 55, 0.78); /* C-07 */
+  color: rgba(212, 175, 55, 0.65);
 }
 .discography-track-card .track-right {
   display: flex;
@@ -1252,7 +1252,7 @@ footer .footer-nav span { color: var(--border); user-select: none; }
   text-transform: uppercase;
   color: var(--accent);
 }
-.player-queue-count { font-size: 0.72rem; color: rgba(212, 175, 55, 0.78); } /* C-07 */
+.player-queue-count { font-size: 0.72rem; color: rgba(212, 175, 55, 0.6); }
 .player-queue-list {
   display: flex;
   flex-direction: column;
@@ -1276,7 +1276,7 @@ footer .footer-nav span { color: var(--border); user-select: none; }
 }
 .queue-track:hover { background: rgba(212, 175, 55, 0.08); }
 .queue-track.playing { background: rgba(212, 175, 55, 0.14); }
-.queue-track-index { font-size: 0.8rem; color: rgba(212, 175, 55, 0.78); text-align: center; } /* C-07 */
+.queue-track-index { font-size: 0.8rem; color: rgba(212, 175, 55, 0.5); text-align: center; }
 .queue-track-cover {
   width: 40px;
   height: 40px;
@@ -1297,7 +1297,7 @@ footer .footer-nav span { color: var(--border); user-select: none; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.queue-track-duration { font-size: 0.72rem; color: rgba(212, 175, 55, 0.78); } /* C-07 */
+.queue-track-duration { font-size: 0.72rem; color: rgba(212, 175, 55, 0.55); }
 
 .lyrics-col {
   display: flex;
@@ -1397,24 +1397,6 @@ footer .footer-nav span { color: var(--border); user-select: none; }
   line-height: 1;
 }
 .plan-price small { font-size: 0.9rem; color: var(--text-dim); font-weight: 400; }
-.plan-price small.plan-price-missing { font-size: 0.72rem; color: var(--text-dim); font-weight: 400; text-transform: none; letter-spacing: 0; }
-/* CAT-07 (05/12/2026): banner "preços indisponíveis" no modal de planos —
-   explica por que o preço aparece como "—" e oferece "Tentar novamente". */
-.plans-unavailable-banner {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  background: rgba(255, 193, 7, 0.07);
-  border: 1px solid rgba(255, 193, 7, 0.35);
-  border-radius: 12px;
-  padding: 0.7rem 0.95rem;
-  font-size: 0.85rem;
-  color: #ffd66b;
-}
-.plans-unavailable-banner .btn { padding: 0.45rem 0.9rem; font-size: 0.78rem; white-space: nowrap; }
 .plan-desc { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 1.5rem; }
 .plan-features { list-style: none; margin-bottom: 1.8rem; flex: 1; display: flex; flex-direction: column; gap: 0.7rem; }
 .plan-features li { font-size: 0.9rem; color: var(--text-dim); display: flex; gap: 0.6rem; }
@@ -2223,51 +2205,8 @@ section[aria-labelledby="destaqueTitle"] {
 }
 @media (max-width: 599px) {
   #discographyContainer .album-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 1rem 0.8rem !important;
-  }
-  /* CAP-01 (05/12/2026 — "capa do álbum ocupe o espaço todo no celular"):
-     no celular a capa é o card inteiro — título e tipo ficam SOBRE a capa
-     (gradiente inferior para legibilidade), sem faixa de texto abaixo. */
-  #discographyContainer .album-card {
-    position: relative !important;
-    gap: 0 !important;
-  }
-  #discographyContainer .album-card__cover {
-    border-radius: 10px !important;
-    border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  }
-  #discographyContainer .album-card__cover::after {
-    content: '' !important;
-    position: absolute !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    height: 48% !important;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.8) 100%) !important;
-    pointer-events: none !important;
-    z-index: 1 !important;
-  }
-  #discographyContainer .album-card__title {
-    position: absolute !important;
-    left: 0.55rem !important;
-    right: 0.55rem !important;
-    bottom: 1.45rem !important;
-    z-index: 2 !important;
-    color: #fff !important;
-    font-size: 0.85rem !important;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
-    line-clamp: 2 !important;
-    -webkit-line-clamp: 2 !important;
-  }
-  #discographyContainer .album-card__meta {
-    position: absolute !important;
-    left: 0.55rem !important;
-    right: 0.55rem !important;
-    bottom: 0.4rem !important;
-    z-index: 2 !important;
-    color: rgba(255, 255, 255, 0.88) !important;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 1rem 0.75rem !important;
   }
 }
 
@@ -3088,7 +3027,7 @@ section[aria-labelledby="destaqueTitle"] {
     position: relative !important;
     z-index: 1 !important;
     display: grid !important;
-    grid-template-columns: minmax(0, 550px) minmax(0, 400px) minmax(260px, 1fr) !important; /* C-08: elásticas, lista nunca colapsa */
+    grid-template-columns: 550px 400px 1fr !important; /* Capa 550px | Controles 400px | Lista (resto) */
     gap: 2rem !important;
     padding: 2rem 0 !important; /* Sem padding lateral */
     max-width: 100vw !important;
@@ -3437,305 +3376,20 @@ section[aria-labelledby="destaqueTitle"] {
   margin-right: 0.5rem; /* Espaço extra para o botão de curtir */
 }
 
-/* Dashboard — grid responsivo */
-#statsGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  width: 100%;
-  min-width: 0;
-}
-
-#statsGrid .stat-card {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  box-sizing: border-box;
-}
-
-#statsGrid .stat-card .value {
-  font-size: clamp(1.25rem, 2vw, 2rem);
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-
-#statsGrid .stat-card .hint {
-  overflow-wrap: anywhere;
-}
-
-#statsGrid .btn-retry {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  margin-top: 8px;
-  padding: 8px 12px;
-}
-
-/* Tablet */
-@media (max-width: 1023px) {
-  #statsGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-}
-
-/* Celular */
-@media (max-width: 480px) {
-  #statsGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  #statsGrid .stat-card {
-    padding: 12px;
-  }
-
-  #statsGrid .stat-card .label {
-    font-size: 0.8rem;
-  }
-
-  #statsGrid .stat-card .value {
-    font-size: 1.35rem;
-  }
-
-  #statsGrid .stat-card .hint {
-    font-size: 0.72rem;
-  }
-}
-
-/* Telas muito estreitas */
-@media (max-width: 340px) {
-  #statsGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.recent-users-wrapper {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.recent-users-wrapper .admin-table {
-  width: 100%;
-  min-width: 600px;
-  border-collapse: collapse;
-}
-
-.recent-users-wrapper th,
-.recent-users-wrapper td {
-  white-space: nowrap;
-                                }
-
-
-/* ═══ Correções da auditoria de CSS/JS (26/11/2026) ═══ */
-
-/* C-01: restaurar o avatar responsivo anulado por #artistAvatar (350px
-   !important na L2981) — em telas ≤768px o avatar volta a 120px */
-@media (max-width: 768px) {
-  #artistAvatar {
-    width: 120px !important;
-    height: 120px !important;
-  }
-}
-
-/* C-07: foco visível global para navegação por teclado */
-:where(a, button, [tabindex], input, select, textarea):focus-visible {
-  outline: 2px solid var(--amz-cyan);
-  outline-offset: 2px;
-}
-
-/* ── RÁDIO JOSEPH MATTHOS (modal) — auditoria 28/11/2026 ────── */
-.radio-header { text-align: center; margin-bottom: 1.1rem; }
-.radio-icon { font-size: 2.6rem; line-height: 1; margin-bottom: 0.4rem; }
-.radio-actions {
-  display: flex;
-  gap: 0.75rem;
-  justify-content: center;
-  flex-wrap: wrap;
-  margin: 1.25rem 0 0.75rem;
-}
-.radio-play,
-.radio-stop {
-  appearance: none;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 0.95rem;
-  font-weight: 600;
-  padding: 0.8rem 1.6rem;
-  border-radius: 40px;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.radio-play { background: var(--accent); color: var(--bg, #0b0a0c); border: 1px solid var(--accent); }
-.radio-play:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(212, 175, 55, 0.25); }
-.radio-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.radio-stop { background: transparent; color: var(--text); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); }
-.radio-stop:hover { border-color: var(--danger, #f87171); color: var(--danger, #f87171); }
-.radio-stop:focus-visible { outline: 2px solid var(--danger, #f87171); outline-offset: 2px; }
-.radio-note {
-  text-align: center;
-  color: var(--text-dim, #b0a9a0);
-  font-size: 0.82rem;
-  margin: 0.4rem auto 0;
-  max-width: 46ch;
-}
-@media (max-width: 640px) {
-  .radio-actions { flex-direction: column; }
-  .radio-play, .radio-stop { width: 100%; justify-content: center; }
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   CAT-06 (04/12/2026) — Caixa de erro do catálogo + botão "Tentar novamente"
-   ═══════════════════════════════════════════════════════════════════ */
-.catalog-error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 2rem 1rem;
-  text-align: center;
-  color: #fff;
-  width: 100%;
-}
-.catalog-error-box p { margin: 0; }
-.catalog-error-hint { color: #a7a7a7; font-size: 0.85rem; }
-.catalog-retry-btn {
-  margin-top: 0.5rem;
-  padding: 0.65rem 1.8rem;
-  border-radius: 30px;
-  border: 1px solid var(--accent);
-  background: transparent;
-  color: var(--accent);
-  font-weight: 700;
-  font-size: 0.88rem;
-  letter-spacing: 0.03em;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-  min-height: 44px; /* alvo de toque confortável no celular */
-}
-.catalog-retry-btn:hover,
-.catalog-retry-btn:focus-visible { background: var(--accent); color: #0b0a0c; }
-
-/* A caixa de erro pode ser movida para dentro do carrossel pelo
-   initCarousels (CAT-05) — nesse caso deve ocupar a largura INTEIRA do
-   track, não caber numa coluna de card (220px). */
-.amz-carousel-track > .catalog-error-box {
-  width: 100% !important;
-  min-width: 100% !important;
-  max-width: 100% !important;
-  flex: 1 1 100% !important;
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   MOBILE — capa do álbum ocupando o espaço todo (pedido do usuário)
-   No celular, cada card do carrossel de lançamentos passa a ocupar a
-   largura total da tela: a capa fica grande (quadrada, borda a borda
-   do conteúdo), no lugar das miniaturas de 220px.
-   ═══════════════════════════════════════════════════════════════════ */
-@media (max-width: 640px) {
-  /* Um card por "tela" do carrossel: largura total disponível */
-  .amz-carousel-track > * {
-    width: 100% !important;
-    min-width: 100% !important;
-    max-width: 100% !important;
-  }
-  .amz-carousel-track {
-    scroll-snap-type: x mandatory;
-    gap: 1.25rem;
-  }
-  /* Capa: ocupa a largura inteira do card (sem teto de 220px) */
-  .amz-carousel-track .spotify-card-cover,
-  .amz-carousel-track .album-card__cover {
-    max-height: none !important;
-    aspect-ratio: 1 / 1 !important;
-    border-radius: 12px !important;
-  }
-  .amz-carousel-track .spotify-card-title {
-    font-size: 1.05rem !important;
-    -webkit-line-clamp: 2 !important;
-    line-clamp: 2 !important;
-    white-space: normal !important;
-  }
-  .amz-carousel-track .spotify-card-sub {
-    font-size: 0.85rem !important;
-  }
-  /* No celular a navegação é por gesto (swipe); setas desnecessárias */
-  .amz-carousel .amz-arrow,
-  .section-amz-nav .amz-arrow { display: none !important; }
-
-  /* Grade da discografia (aba do artista): 1 coluna — capa ocupa a
-     largura toda, igual ao carrossel acima. */
-  #discographyContainer > .album-grid,
-  #discographyContainer .album-grid {
-    grid-template-columns: 1fr !important;
-    gap: 1.75rem 0 !important;
-  }
-  #discographyContainer .album-card__cover { border-radius: 12px !important; }
-  #discographyContainer .album-card__title { font-size: 1.05rem !important; }
-  #discographyContainer .album-card__meta { font-size: 0.85rem !important; }
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   NB-01 (04/12/2026) — Toast com botões (fechar + ações)
-   "Todos os botões nas notificações": notificações passam a ter botão
-   de fechar, espaço para botões de ação e layout toque-amigável.
-   ═══════════════════════════════════════════════════════════════════ */
-.toast {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  max-width: min(92vw, 480px);
-}
-.toast.show { pointer-events: auto; }
-.toast #toastMsg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
-.toast-action-btn {
-  border: 1px solid var(--accent);
-  background: transparent;
-  color: var(--accent);
-  border-radius: 30px;
-  padding: 0.35rem 0.95rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  min-height: 36px;
-  transition: background 0.15s, color 0.15s;
-}
-.toast-action-btn.primary { background: var(--accent); color: #0b0a0c; }
-.toast-action-btn:hover { filter: brightness(1.1); }
-.toast-close {
-  flex-shrink: 0;
+.btn-play-track {
+  background: var(--accent);
+  color: #000;
+  border: none;
+  border-radius: 50%;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
-  font-size: 1rem;
-  line-height: 1;
   cursor: pointer;
-  transition: background 0.15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  transition: transform 0.2s;
 }
-.toast-close:hover { background: rgba(255, 255, 255, 0.18); }
-@media (max-width: 480px) {
-  .toast {
-    flex-wrap: wrap;
-    border-radius: 18px;
-    padding: 0.85rem 1rem;
-    left: 4vw;
-    right: 4vw;
-    width: 92vw;
-    max-width: none;
-    transform: translateY(20px);
-  }
-  .toast.show { transform: translateY(0); }
-  /* Mensagem em linha própria (acompanha o ícone); botões na linha de baixo */
-  .toast #toastMsg { flex: 1; min-width: 0; }
-  .toast-actions { flex: 1 1 100%; display: flex; gap: 0.6rem; }
-  .toast-action-btn { flex: 1; padding: 0.55rem 0.9rem; }
-  .toast-close { position: absolute; top: 8px; right: 8px; }
+.btn-play-track:hover {
+  transform: scale(1.1);
 }
