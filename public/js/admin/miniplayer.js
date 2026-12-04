@@ -389,7 +389,7 @@ function bindAudio() {
   el.addEventListener('ended', onEnded);
   el.addEventListener('error', () => onTrackError('Falha ao carregar o áudio.'));
   el.addEventListener('play', () => { paintAll(); paintQueue(); setMediaSessionState(); dispatchState(); });
-  el.addEventListener('pause', () => { paintAll(); paintQueue(); setMediaSessionState(); dispatchState(); });
+  el.addEventListener('pause', () => { paintAll(); paintQueue(); dispatchState(); });
 }
 
 function bindKeyboard() {
@@ -512,11 +512,9 @@ async function playCurrent() {
     MP.el.src = url;
     MP.el.volume = MP.muted ? 0 : MP.volume;
     MP.el.load();
-    // Metadata ANTES do play: a notificação do sistema nunca nasce com
-    // fallback de filename/<unknown> (mesmo se o autoplay demorar).
-    updateMediaSession(track, version);
     await MP.el.play();
     MP.errors = 0;
+    updateMediaSession(track, version);
   } catch (err) {
     if (seq !== MP.seq) return;
     // Autoplay bloqueado ou decode: mostra estado pausado, sem avanço automático
@@ -594,8 +592,6 @@ function close() {
   if (MP.ui) MP.ui.root.hidden = true;
   paintQueue();
   dispatchState();
-  try { if ('mediaSession' in navigator) navigator.mediaSession.metadata = null; } catch {}
-  document.title = 'Joseph Matthos';
 }
 
 function isActive() {
@@ -720,35 +716,22 @@ function paintQueue() {
 // MediaSession (controles do SO / fones)
 // ─────────────────────────────────────────────────────────────
 function updateMediaSession(track, version) {
-  if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  if (!('mediaSession' in navigator)) return;
   try {
     const artwork = safeMediaUrl(track.coverUrl);
-    const title = track.title || 'Faixa';
     navigator.mediaSession.metadata = new MediaMetadata({
-      title,
-      artist: 'Joseph Matthos',
-      album: track.albumTitle || 'Joseph Matthos',
-      artwork: [96, 128, 192, 256, 384, 512]
-        .map((s) => ({ src: artwork, sizes: `${s}x${s}`, type: 'image/jpeg' }))
-        .filter((a) => !!a.src)
+      title: track.title,
+      artist: track.albumTitle || 'Joseph Matthos',
+      album: version === 'full' ? 'Painel · completo' : 'Painel · prévia',
+      artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : []
     });
-    // Todos os botões da notificação do sistema (❤️ quando o Chrome expõe like,
-    // ⏮ ⏯ ⏭ ✕ e a barra de progresso arrastável).
-    const handlers = {
-      play: () => toggle(),
-      pause: () => pause(),
-      previoustrack: () => prevTrack(),
-      nexttrack: () => advance(1),
-      stop: () => pause(),
-      seekto: (d) => { if (MP.el && d && Number.isFinite(d.seekTime)) MP.el.currentTime = d.seekTime; },
-      seekbackward: (d) => { if (MP.el && Number.isFinite(MP.el.duration)) MP.el.currentTime = Math.max(0, MP.el.currentTime - (Number(d.seekOffset) || 10)); },
-      seekforward: (d) => { if (MP.el && Number.isFinite(MP.el.duration)) MP.el.currentTime = Math.min(MP.el.duration, MP.el.currentTime + (Number(d.seekOffset) || 10)); },
-    };
-    Object.entries(handlers).forEach(([action, fn]) => {
-      try { navigator.mediaSession.setActionHandler(action, fn); } catch { /* ação não suportada */ }
+    navigator.mediaSession.setActionHandler('play', () => toggle());
+    navigator.mediaSession.setActionHandler('pause', () => pause());
+    navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+    navigator.mediaSession.setActionHandler('nexttrack', () => advance(1));
+    navigator.mediaSession.setActionHandler('seekto', (d) => {
+      if (MP.el && d && Number.isFinite(d.seekTime)) MP.el.currentTime = d.seekTime;
     });
-    // A notificação (e a aba) mostram "Faixa — Joseph Matthos", não "Tocando".
-    document.title = `${title} — Joseph Matthos`;
   } catch { /* MediaSession indisponível: ignora */ }
 }
 
