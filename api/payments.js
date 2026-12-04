@@ -279,6 +279,18 @@ async function createPendingOrderTx(tx, values) {
 async function handleRental(req, res, user) {
   const body = req.body || {};
 
+  // S-10 (auditoria 04/12/2026): sem MP_ACCESS_TOKEN o fluxo antigo criava
+  // um pedido PENDING e só então explodia no catch genérico (500 "Erro
+  // interno") — pedido órfão + mensagem vaga. Guarda precoce responde 503
+  // com mensagem clara e não cria registro.
+  if (!ACCESS_TOKEN()) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Pagamento temporariamente indisponível. Tente novamente mais tarde.',
+      code: 'PAYMENTS_NOT_CONFIGURED',
+    });
+  }
+
   const planId = body.planId;
   const albumId = body.albumId || null;
   const trackIndex = body.trackIndex ?? null;
@@ -575,6 +587,15 @@ async function handleRental(req, res, user) {
 // ─────────────────────────────────────────────────────────────
 
 async function handleSubscription(req, res, user) {
+  // S-10: guarda precoce — sem credencial do gateway não cria assinatura
+  // PENDING nem devolve 500 genérico.
+  if (!ACCESS_TOKEN()) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Pagamento temporariamente indisponível. Tente novamente mais tarde.',
+      code: 'PAYMENTS_NOT_CONFIGURED',
+    });
+  }
   const body = req.body || {};
 
   const planId = body.plan || body.planId;
