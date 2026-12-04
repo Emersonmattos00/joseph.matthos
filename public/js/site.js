@@ -430,7 +430,11 @@ async function fetchPublicCatalog() {
   });
 
   if (!response.ok) {
-    throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.`);
+    // DB-01: inclui o código de erro da API (ex.: [DATABASE_NOT_CONFIGURED])
+    // para o console ficar diagnosticável sem acesso aos logs da Vercel.
+    let apiErrorCode = null;
+    try { apiErrorCode = (await response.json())?.error || null; } catch { /* corpo não-JSON */ }
+    throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.${apiErrorCode ? ` [${apiErrorCode}]` : ''}`);
   }
 
   const json = await response.json();
@@ -476,6 +480,26 @@ function scheduleCatalogRetries() {
     }
   };
   catalogRetryTimer = setTimeout(tick, RETRY_DELAYS_MS[0]);
+}
+
+// CAT-06 (04/12/2026): botão "Tentar novamente" na caixa de erro do catálogo —
+// o usuário não precisa mais recarregar a página manualmente; o clique zera a
+// fila de retries em curso e força uma nova carga imediata. Exposto em
+// window porque site.js é ES module e o botão é criado via innerHTML.
+async function retryCatalogNow() {
+  try {
+    if (catalogRetryTimer) {
+      clearTimeout(catalogRetryTimer);
+      catalogRetryTimer = null;
+    }
+    await loadPublicData();
+    rerenderCatalogSections();
+  } catch (err) {
+    console.warn('[public] retry manual falhou:', err);
+  }
+}
+if (typeof window !== 'undefined') {
+  window.__retryCatalog = retryCatalogNow;
 }
 
 async function loadPublicData() {
@@ -1022,9 +1046,18 @@ function renderSpotifySections() {
   if (lancamentosEl) {
     if (albums.length === 0) {
       // CAT-01: mensagem depende da causa — erro de rede ≠ banco sem álbuns.
+      // CAT-06: caixa de erro com botão "Tentar novamente" (sem depender de
+      // recarga manual da página).
       lancamentosEl.innerHTML = SITE._catalogError
-        ? '<p style="color:white; text-align:center;">Catálogo temporariamente indisponível (falha ao consultar o servidor). Recarregue a página em alguns instantes.</p>'
+        ? '<div class="catalog-error-box">'
+          + '<p>Catálogo temporariamente indisponível (falha ao consultar o servidor).</p>'
+          + '<p class="catalog-error-hint">Tentando reconectar automaticamente… ou clique abaixo.</p>'
+          + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button>'
+          + '</div>'
         : '<p style="color:white; text-align:center;">Nenhum álbum publicado no catálogo ainda.<br><small style="color:#a7a7a7;">Em breve novos lançamentos por aqui.</small></p>';
+
+      const retryBtnL = lancamentosEl.querySelector('[data-action="retry-catalog"]');
+      if (retryBtnL) retryBtnL.addEventListener('click', retryCatalogNow);
     } else {
       lancamentosEl.innerHTML = albums.map((a) => `
         <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
@@ -1056,8 +1089,12 @@ function renderSpotifySections() {
     const sortedAlbums = [...albums].slice(0, 8);
     if (sortedAlbums.length === 0) {
       albunsRecentesEl.innerHTML = SITE._catalogError
-        ? '<p style="color:white; text-align:center;">Catálogo temporariamente indisponível.</p>'
+        ? '<div class="catalog-error-box"><p>Catálogo temporariamente indisponível.</p>'
+          + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button></div>'
         : '<p style="color:white; text-align:center;">Nenhum álbum publicado ainda.</p>';
+
+      const retryBtnR = albunsRecentesEl.querySelector('[data-action="retry-catalog"]');
+      if (retryBtnR) retryBtnR.addEventListener('click', retryCatalogNow);
     } else {
       albunsRecentesEl.innerHTML = sortedAlbums.map((a) => `
         <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
