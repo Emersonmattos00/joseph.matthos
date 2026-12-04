@@ -801,6 +801,18 @@ async function probePublicObject(key) {
 // assinada é validada com GET de 1 byte (Range); HEAD não serve (presigned é
 // por método). Se o destino não responder 2xx, cai no CDN público quando o
 // objeto estiver acessível lá. Retorna { url, via } ou { error }.
+//
+// PERF (04/12/2026 — "delays no site"): a sonda custava 1 round-trip completo
+// ao R2 EM TODA reprodução premium (até 8s no timeout) antes do 302 — o início
+// do playback ficava visivelmente lento. A sonda existe para detectar
+// credenciais quebradas; não precisa rodar por requisição. Resultado agora é
+// cacheado: sucesso vale 10 min (só re-testa a cada 10 min), falha vale 60s
+// (permite recuperação rápida após consertar as envs). Playback volta a ter
+// latência de 1 hop (302 → CDN).
+const SIGNED_PROBE_OK_TTL_MS = 10 * 60_000;
+const SIGNED_PROBE_FAIL_TTL_MS = 60_000;
+let signedProbe = { ok: null, checkedAt: 0 };
+
 async function getFullDeliveryUrl(objectKey) {
   let signedUrl = null;
   try {
@@ -809,12 +821,31 @@ async function getFullDeliveryUrl(objectKey) {
   } catch { signedUrl = null; }
 
   if (signedUrl) {
-    try {
-      const r = await fetch(signedUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
-      try { await r.body?.cancel(); } catch {}
-      if (r.ok || r.status === 206) return { url: signedUrl, via: 'signed' };
-    } catch {}
-    console.error('[storage] URL assinada não respondeu 2xx — credenciais/bucket S3 provavelmente quebrados.');
+    const probeAge = Date.now() - signedProbe.checkedAt;
+    const probeFresh = probeAge < (signedProbe.ok ? SIGNED_PROBE_OK_TTL_MS : SIGNED_PROBE_FAIL_TTL_MS);
+
+    if (signedProbe.ok === true && probeFresh) {
+      // Sonda recente confirmou que o bucket responde — entrega direta.
+      return { url: signedUrl, via: 'signed' };
+    }
+
+    if (!probeFresh || signedProbe.ok === null) {
+      try {
+        const r = await fetch(signedUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
+        try { await r.body?.cancel(); } catch {}
+        if (r.ok || r.status === 206) {
+          signedProbe = { ok: true, checkedAt: Date.now() };
+          return { url: signedUrl, via: 'signed' };
+        }
+        signedProbe = { ok: false, checkedAt: Date.now() };
+      } catch {
+        signedProbe = { ok: false, checkedAt: Date.now() };
+      }
+      console.error('[storage] URL assinada não respondeu 2xx — credenciais/bucket S3 provavelmente quebrados.');
+    } else {
+      // Falha confirmada há menos de 60s — evita reprovar em série; tenta direto.
+      console.error('[storage] URL assinada falhou recentemente — usando fallback sem nova sonda.');
+    }
   }
 
   const probed = await probePublicObject(objectKey);
