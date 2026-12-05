@@ -389,7 +389,9 @@ function bindAudio() {
   el.addEventListener('ended', onEnded);
   el.addEventListener('error', () => onTrackError('Falha ao carregar o áudio.'));
   el.addEventListener('play', () => { paintAll(); paintQueue(); setMediaSessionState(); dispatchState(); });
-  el.addEventListener('pause', () => { paintAll(); paintQueue(); dispatchState(); });
+  el.addEventListener('pause', () => { paintAll(); paintQueue(); setMediaSessionState(); dispatchState(); }); // MS-01b: notificação vira "pausado"
+  el.addEventListener('seeked', syncMediaSessionPosition); // MS-01b
+  el.addEventListener('ratechange', syncMediaSessionPosition); // MS-01b
 }
 
 function bindKeyboard() {
@@ -725,17 +727,39 @@ function updateMediaSession(track, version) {
       album: version === 'full' ? 'Painel · completo' : 'Painel · prévia',
       artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : []
     });
-    navigator.mediaSession.setActionHandler('play', () => toggle());
-    navigator.mediaSession.setActionHandler('pause', () => pause());
-    navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
-    navigator.mediaSession.setActionHandler('nexttrack', () => advance(1));
-    navigator.mediaSession.setActionHandler('seekto', (d) => {
-      if (MP.el && d && Number.isFinite(d.seekTime)) MP.el.currentTime = d.seekTime;
-    });
   } catch { /* MediaSession indisponível: ignora */ }
+  // MS-01b (05/12/2026 — "todos os botões na notificação"): mesmo conjunto do
+  // player público — cada handler isolado para um ação não suportada não
+  // derrubar as demais.
+  [['play', () => toggle()],
+   ['pause', () => pause()],
+   ['previoustrack', () => prevTrack()],
+   ['nexttrack', () => advance(1)],
+   ['seekbackward', (d) => { if (MP.el && Number.isFinite(MP.el.duration)) { try { MP.el.currentTime = Math.max(0, MP.el.currentTime - (Number(d.seekOffset) || 10)); } catch {} syncMediaSessionPosition(); } }],
+   ['seekforward', (d) => { if (MP.el && Number.isFinite(MP.el.duration)) { try { MP.el.currentTime = Math.min(MP.el.duration, MP.el.currentTime + (Number(d.seekOffset) || 10)); } catch {} syncMediaSessionPosition(); } }],
+   ['seekto', (d) => { if (MP.el && d && Number.isFinite(d.seekTime)) { try { MP.el.currentTime = d.seekTime; } catch {} syncMediaSessionPosition(); } }],
+   ['stop', () => close()]
+  ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch { /* ação não suportada */ } });
+  syncMediaSessionPosition();
 }
 
 function setMediaSessionState() {
   if (!('mediaSession' in navigator)) return;
   try { navigator.mediaSession.playbackState = MP.el && !MP.el.paused ? 'playing' : 'paused'; } catch {}
-      }
+  syncMediaSessionPosition();
+}
+
+// MS-01b: espelha a posição real do áudio para a notificação do sistema
+// (barra de progresso arrastável na tela de bloqueio / notificação). O
+// Chrome interpola entre chamadas — chamar em play/pause/seek/ratechange basta.
+function syncMediaSessionPosition() {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  if (!MP.el || !Number.isFinite(MP.el.duration) || MP.el.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: MP.el.duration,
+      playbackRate: MP.el.playbackRate || 1,
+      position: Math.max(0, Math.min(MP.el.currentTime || 0, MP.el.duration))
+    });
+  } catch { /* estado mudou entre frames — ignora */ }
+}
