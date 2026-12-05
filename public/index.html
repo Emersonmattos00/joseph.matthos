@@ -35,11 +35,55 @@
     var host = location.hostname;
     var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     if (isLocal) return;
-    var s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7190208592008203';
-    s.crossOrigin = 'anonymous';
-    document.head.appendChild(s);
+
+    /* LGPD (05/12/2026): o Google AdSense usa cookies de anúncio. O script
+       só carrega após consentimento explícito no banner; a escolha fica em
+       localStorage ("jm-cookie-consent": accepted | refused). */
+    var KEY = 'jm-cookie-consent';
+    function loadAds() {
+      if (document.getElementById('jm-ads-loader')) return;
+      var s = document.createElement('script');
+      s.id = 'jm-ads-loader';
+      s.async = true;
+      s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7190208592008203';
+      s.crossOrigin = 'anonymous';
+      document.head.appendChild(s);
+    }
+    window.__jmLoadAds = loadAds;
+
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    if (saved === 'accepted') { loadAds(); return; }
+    if (saved === 'refused') return;
+
+    function choose(value) {
+      try { localStorage.setItem(KEY, value); } catch (e) {}
+      if (value === 'accepted') loadAds();
+      var b = document.getElementById('jmCookieBanner');
+      if (b) b.remove();
+    }
+
+    function mount() {
+      var b = document.createElement('div');
+      b.id = 'jmCookieBanner';
+      b.className = 'cookie-banner';
+      b.setAttribute('role', 'region');
+      b.setAttribute('aria-label', 'Aviso de cookies');
+      b.innerHTML =
+        '<p class="cookie-banner__text">Este site usa cookies — inclusive de anúncios do Google AdSense — para manter a plataforma no ar e gratuita. Você escolhe: <a href="/politica-privacidade.html">Política de Privacidade</a>.</p>' +
+        '<div class="cookie-banner__actions">' +
+        '<button type="button" class="cookie-btn cookie-btn--ghost" id="jmCookieRefuse">Recusar</button>' +
+        '<button type="button" class="cookie-btn cookie-btn--primary" id="jmCookieAccept">Aceitar</button>' +
+        '</div>';
+      document.body.appendChild(b);
+      document.getElementById('jmCookieAccept').addEventListener('click', function () { choose('accepted'); });
+      document.getElementById('jmCookieRefuse').addEventListener('click', function () { choose('refused'); });
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mount);
+    } else {
+      mount();
+    }
   })();
 </script>
 
@@ -50,7 +94,7 @@
      render-blocking (~120KB + fontes externas) e NÃO era usado — o único
      ícone (torre de rádio) virou SVG inline como os demais do site.
      Removê-lo elimina uma requisição cross-origin na frente da 1ª pintura. -->
-<link rel="stylesheet" href="css/style.css?v=1007">
+<link rel="stylesheet" href="css/style.css?v=1008">
 <link rel="stylesheet" href="css/admin.css">
 </head>
 <body>
@@ -632,7 +676,7 @@
   <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
 </div>
 
-<script type="module" src="js/site.js?v=1007"></script>
+<script type="module" src="js/site.js?v=1008"></script>
 <!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
      de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
      módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
