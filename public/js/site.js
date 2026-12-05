@@ -1993,14 +1993,70 @@ function initPlayer() {
   audio.addEventListener('timeupdate', onTimeUpdate);
   audio.addEventListener('play', onPlay);
   audio.addEventListener('pause', onPause);
+  audio.addEventListener('seeked', syncSiteMediaPosition); // NB-02: barra da notificação acompanha o seek
   audio.addEventListener('error', onError);
   audio.addEventListener('ended', onEnded);
   audio.addEventListener('loadedmetadata', syncProgress);
   audio.addEventListener('loadedmetadata', syncExpandedProgress);
   bindPlayerControls();
   bindFullscreenBtn();
+  setupSiteMediaSessionHandlers(); // NB-02: botões da notificação de mídia
   updateMuteButtons();
   console.log('[player] init OK');
+}
+
+// ─── NB-02 (05/12/2026): MEDIA SESSION NO SITE (index) ───────
+// O player dedicado (/player.html) já integra a notificação de mídia
+// (MS-01). O player do index (modal expandido) tocava sem MediaSession:
+// a notificação ficava sem título/artista/capa e sem botões. Aqui
+// completamos com o mesmo conjunto de ações.
+function siteMediaSessionAvailable() {
+  return 'mediaSession' in navigator && typeof MediaMetadata !== 'undefined';
+}
+
+function updateSiteMediaSession(track, album) {
+  if (!siteMediaSessionAvailable()) return;
+  try {
+    const coverImg = track?.coverUrl || album?.coverImage || album?.coverUrl;
+    const cover = safeMediaUrl(coverImg) || '/assets/img/tema.webp';
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track?.title || 'Sem título',
+      artist: 'Joseph Matthos',
+      album: album?.title || 'Álbum',
+      artwork: [96, 128, 192, 256, 384, 512].map((s) => ({ src: cover, sizes: `${s}x${s}` }))
+    });
+  } catch (e) { console.warn('[MediaSession]', e); }
+}
+
+function syncSiteMediaPosition() {
+  if (!siteMediaSessionAvailable() || !navigator.mediaSession.setPositionState) return;
+  if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: audio.duration,
+      playbackRate: audio.playbackRate || 1,
+      position: Math.max(0, Math.min(audio.currentTime || 0, audio.duration))
+    });
+  } catch (e) { /* estado mudou entre frames — ignora */ }
+}
+
+function syncSiteMediaSessionState() {
+  if (!siteMediaSessionAvailable()) return;
+  try { navigator.mediaSession.playbackState = audio && !audio.paused ? 'playing' : 'paused'; } catch {}
+  syncSiteMediaPosition();
+}
+
+function setupSiteMediaSessionHandlers() {
+  if (!siteMediaSessionAvailable()) return;
+  [['play', () => togglePlay()],
+   ['pause', () => { if (audio && !audio.paused) audio.pause(); }],
+   ['nexttrack', () => nextTrack()],
+   ['previoustrack', () => prevTrack()],
+   ['seekbackward', (d) => { if (audio) { audio.currentTime = Math.max(0, audio.currentTime - (Number(d.seekOffset) || 10)); syncSiteMediaPosition(); } }],
+   ['seekforward', (d) => { if (audio && Number.isFinite(audio.duration)) { audio.currentTime = Math.min(audio.duration, audio.currentTime + (Number(d.seekOffset) || 10)); syncSiteMediaPosition(); } }],
+   ['seekto', (d) => { if (audio && Number.isFinite(audio.duration) && Number.isFinite(d.seekTime)) { audio.currentTime = Math.max(0, Math.min(audio.duration, Number(d.seekTime))); syncSiteMediaPosition(); } }],
+   ['stop', () => { if (audio) audio.pause(); }]
+  ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
 }
 
 // ─── Rádio: modal funcional (auditoria 28/11/2026) ────────────
@@ -2372,6 +2428,7 @@ async function playFromDiscography(albumId, trackIndexOrId, opts = {}) {
   const artistEl = document.getElementById('nowArtist');
   if (artistEl) artistEl.textContent = `Joseph Matthos · ${album.title}`;
   syncExpandedPlayer(track, album, false);
+  updateSiteMediaSession(track, album); // NB-02: metadados na notificação de mídia
   updatePlayingHighlight();
   const src = `/api/stream?trackId=${encodeURIComponent(trackId)}`;
   const source = 'auto';
@@ -2564,6 +2621,7 @@ function onPlay() {
   if (expandedBtn) expandedBtn.classList.add('playing');
   if (expandedIcon) expandedIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
   updateMuteButtons();
+  syncSiteMediaSessionState(); // NB-02: notificação vira "tocando" + posição
 }
 
 function onPause() {
@@ -2572,6 +2630,7 @@ function onPause() {
   const expandedBtn = document.getElementById('expandedPlayBtn'); const expandedIcon = document.getElementById('expandedPlayIcon');
   if (expandedBtn) expandedBtn.classList.remove('playing');
   if (expandedIcon) expandedIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+  syncSiteMediaSessionState(); // NB-02: notificação vira "pausado"
 }
 
 async function onError(e) {
