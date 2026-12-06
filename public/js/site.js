@@ -41,6 +41,12 @@ import {
   resetRadio
 } from './radio.js';
 
+// RADIO-01 (06/12/2026): coletor canônico da fila da rádio — regra única,
+// testável (tests/radio-queue.test.js). Faixa sem track_number NÃO é mais
+// descartada: recebe a posição na tracklist do álbum. Corrige a divergência
+// "rádio lista 336 × discografia tem 388 áudios completos".
+import { collectRadioTracks } from './radio-queue.js';
+
 // ─────────────────────────────────────────────────────────────
 // ESTADO GLOBAL
 // ─────────────────────────────────────────────────────────────
@@ -663,45 +669,14 @@ function findTrackByIndex(albumId, realTrackIndexOrId) {
 }
 
 function collectAllTracks() {
-  const out = [];
-  const seen = new Set();
-
-  for (const album of SITE.albums || []) {
-    if (!album?.id) continue;
-
-    const tracks = resolveAlbumTracks(album);
-
-    for (const track of tracks) {
-      if (!track || track.id == null) continue;
-
-      const trackId = String(track.id).trim();
-      if (!trackId) continue;
-
-      const rawIndex = track.trackNumber ?? track.trackIndex;
-      const trackIndex = Number(rawIndex);
-
-      if (rawIndex == null || !Number.isInteger(trackIndex) || trackIndex < 0) {
-        continue;
-      }
-
-      if (seen.has(trackId)) continue;
-      seen.add(trackId);
-
-      out.push({
-        albumId: String(album.id),
-        trackId,
-        trackIndex,
-        title: track.title || '—',
-        albumTitle: album.title || '',
-        // RAD-01 v2: o /api/public projeta por faixa se existe áudio
-        // completo (streamKey no servidor). A rádio usa isto para não
-        // enfileirar faixa que só tem prévia.
-        hasFullAudio: track.hasFullAudio === true
-      });
-    }
-  }
-
-  return out;
+  // RADIO-01 (06/12/2026): regra movida para js/radio-queue.js (coletor
+  // canônico, puro e testado). Antes, qualquer faixa com track_number
+  // NULL/negativo era descartada AQUI — faixas importadas em massa nasceram
+  // sem número (schema não obriga) e a rádio do index ficava menor que o
+  // catálogo (336 × 388). A resolução ao tocar continua por trackId
+  // (findTrackByIndex prioriza id), então o fallback de índice é inócuo
+  // para a reprodução — apenas garante que nenhuma faixa suma da fila.
+  return collectRadioTracks(SITE.albums, resolveAlbumTracks);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -829,7 +804,10 @@ function renderArtistHero() {
   const c = SITE.content;
 
   if (avatar) {
-    const imageUrl = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev/assets/img/avatarjm.webp';
+    // AUDIT 06/12/2026: era fixado em pub-…r2.dev (CDN legado) — o avatar é
+    // asset local do site; URL relativa funciona em qualquer domínio/CDN
+    // (josephmatthos.com.br, Render, localhost) sem dependência de bucket.
+    const imageUrl = 'assets/img/avatarjm.webp';
     const safe = safeMediaUrl(imageUrl);
 
     if (safe) {
