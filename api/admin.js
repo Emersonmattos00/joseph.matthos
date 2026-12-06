@@ -23,6 +23,24 @@ const {
 
 const { db, eq, and, asc, desc, gte, drizzleSql, inArray, isNull } = require('./_db');
 const schema = require('./_db').schema;
+
+// PERF/UX (06/12/2026 — auditoria): mutações do painel limpam o micro-cache
+// do catálogo público. Sem isto, o site levava até 45s (TTL) + 60s (SWR)
+// para refletir uma edição — o artista publicava e a faixa "não aparecia".
+// Require preguiçoso: evita acoplamento no load (admin/public são módulos
+// separados na Vercel; no Node runtime a invalidação é imediata).
+let _clearCatalogCache = null;
+function invalidateCatalog() {
+  try {
+    if (_clearCatalogCache === null) {
+      const pub = require('./public.js');
+      _clearCatalogCache = typeof pub.__clearCatalogCache === 'function'
+        ? pub.__clearCatalogCache
+        : false;
+    }
+    if (typeof _clearCatalogCache === 'function') _clearCatalogCache();
+  } catch { /* catálogo indisponível neste runtime — segue sem invalidar */ }
+}
 const {
   tracks, albums, artists, orders, orderItems, rentals, paymentsEvents,
   adminAudit, uploadIntents, users, subscriptions, plans, rentalProducts
@@ -153,6 +171,7 @@ async function handler(req, res) {
   catch (err) { return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' }); }
   if (!session) return sendJson(res, 401, { ok: false, error: 'Não autorizado.' });
 
+  const mutating = method !== 'GET' && method !== 'HEAD';
   try {
     switch (action) {
       case 'storage-config': if (method === 'GET') return handleStorageConfig(req, res, session); break;
@@ -202,6 +221,10 @@ async function handler(req, res) {
   } catch (err) {
     console.error('[admin] erro não tratado:', err);
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
+  } finally {
+    // Qualquer método mutante invalida o cache do catálogo (mesmo em erro,
+    // reconstruir é barato e evita servir dado velho).
+    if (mutating) invalidateCatalog();
   }
 
   return methodNotAllowed(res, 'GET, POST, PUT, PATCH, DELETE');
