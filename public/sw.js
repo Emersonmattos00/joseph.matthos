@@ -6,7 +6,7 @@
    - JS do admin: network-first (NUNCA cacheado)
    - API: NUNCA cacheada (incluindo /api/stream)
    - Range requests (áudio): passam direto, sem interceptação
-   - Cross-origin (Cloudflare CDN / Backblaze B2): passam direto
+   - Cross-origin (Cloudflare CDN / R2): passam direto
    - Imagens: fallback para placeholder SVG em caso de falha
 
    ⚠️  Ao fazer deploy de mudanças nos assets, bumpe CACHE_VERSION
@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v32'; // BUMP (AUD 05/12/2026): binding global sempre roda (Alugar/Assinar funcionam na 2ª visita/volta do MP), preço coerente no player, aluguel/assinar em paralelo, admin.css só no painel, cache /js de 1h→5min. Sem isto, visitantes continuariam com os assets antigos cacheados.
+const CACHE_VERSION = 'jm-v33'; // BUMP (RADIO-01 06/12/2026): site.js + novo js/radio-queue.js — rádio passa a incluir faixas sem track_number (fila 336 → catálogo completo). Sem isto, visitantes continuariam com o coletor antigo que descartava faixas.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -114,7 +114,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, B2, MP)
+  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, MP)
   //    O áudio vem de cdn.josephmatthos.com.br — o SW nem vê.
   if (url.origin !== self.location.origin) return;
 
