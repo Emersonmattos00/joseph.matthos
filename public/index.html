@@ -12,22 +12,24 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Joseph Matthos | Plataforma Oficial">
 <meta property="og:description" content="Rimas que pensam. Discografia completa, prévias gratuitas.">
-<meta property="og:image" content="https://josephmatthos.vercel.app/assets/img/tema.webp">
+<meta property="og:image" content="https://josephmatthos.com.br/assets/img/tema.webp">
 <meta property="og:image:alt" content="Banner de Joseph Matthos">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="1200">
 <meta property="og:image:type" content="image/webp">
-<meta property="og:url" content="https://josephmatthos.vercel.app/">
+<meta property="og:url" content="https://josephmatthos.com.br/">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="Joseph Matthos">
+
+<link rel="canonical" href="https://josephmatthos.com.br/">
 
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Joseph Matthos | Plataforma Oficial">
 <meta name="twitter:description" content="Rimas que pensam. Discografia completa, prévias gratuitas.">
-<meta name="twitter:image" content="https://josephmatthos.vercel.app/assets/img/boomboombap.webp">
+<meta name="twitter:image" content="https://josephmatthos.com.br/assets/img/boomboombap.webp">
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"MusicGroup","name":"Joseph Matthos","genre":["Rap","Hip Hop","Poesia"],"description":"Rapper poético, filosófico e inspirador.","url":"https://josephmatthos.vercel.app","image":"https://josephmatthos.vercel.app/assets/img/boomboombap.webp"}
+{"@context":"https://schema.org","@type":"MusicGroup","name":"Joseph Matthos","genre":["Rap","Hip Hop","Poesia"],"description":"Rapper poético, filosófico e inspirador.","url":"https://josephmatthos.com.br","image":"https://josephmatthos.com.br/assets/img/boomboombap.webp"}
 </script>
 
 <script>
@@ -682,7 +684,23 @@
   <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
 </div>
 
-<script type="module" src="js/site.js?v=1010"></script>
+<script type="module" src="js/site.js?v=1012"></script>
+<!-- AUDIT 06/12/2026: registro do Service Worker — o sw.js existia desde
+     sempre, mas NUNCA era registrado: offline, cache de assets e o fallback
+     de imagem/erro não funcionavam. Idempotente; ignora localhost. -->
+<script>
+  (function () {
+    if (!('serviceWorker' in navigator)) return;
+    var host = location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return;
+    if (location.protocol !== 'https:') return;
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function (e) {
+        console.warn('[sw] registro falhou (site segue funcionando sem cache):', e && e.message);
+      });
+    });
+  })();
+</script>
 <!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
      de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
      módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
