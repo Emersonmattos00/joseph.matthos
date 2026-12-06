@@ -1859,7 +1859,11 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
     const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
     const cents = Number(info.priceCents) || 0;
     const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
-    const priceText = cents > 0 ? formatBRL(cents / 100) : 'R$ 0';
+    // AUD-02 (05/12/2026 — "preços por faixa incoerentes"): sem preço carregado
+    // o player mostrava "R$ 0" enquanto o index mostra "—" (CAT-07). Mesmo
+    // plano, duas telas, dois valores. Paridade: plano pago sem preço → "—"
+    // (e o botão já vira "Pagamento indisponível"); plano free → "Grátis".
+    const priceText = cents > 0 ? formatBRL(cents / 100) : (isPaid ? '—' : 'Grátis');
     const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
     const features = Array.isArray(def.features) ? def.features : [];
@@ -1900,7 +1904,9 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
 
 async function subscribeFromPlayer(planId) {
   if (_subInFlight) return;
-  const user = await getPlayerUser();
+  // AUD-03 (05/12/2026 — delays): usuário e catálogo são independentes —
+  // buscados em paralelo (eram 2 roundtrips em série antes do checkout).
+  const [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog().catch(() => null)]);
   if (!user) {
     showToast('Entre na sua conta para assinar.');
     try { window.location.href = '/#planos'; } catch {}
@@ -1909,8 +1915,7 @@ async function subscribeFromPlayer(planId) {
   let backendPlanId = planId;
   let planInfo = null;
   try {
-    const catalog = await getPlayerCatalog();
-    const plans = Array.isArray(catalog.plans) ? catalog.plans : [];
+    const plans = Array.isArray(catalog?.plans) ? catalog.plans : [];
     planInfo = plans.find((p) => p && p.id === planId) || null;
     if (!planInfo && (planId === 'premium' || planId === 'anual')) {
       const found = plans.find((p) => p && planKindFromName(p.name, p.id) === planId);
@@ -1984,37 +1989,38 @@ async function openRentModalForTrack(trackOrId) {
   _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
   let meta = null;
   try {
-    const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível carregar a faixa.');
-    meta = await res.json();
+    // AUD-04 (05/12/2026 — delays): faixa, usuário e catálogo são independentes
+    // — buscados em paralelo (eram 3 roundtrips em série; com Neon frio isso
+    // significava segundos de "Carregando opções de aluguel…").
+    const [trackRes, user, catalog] = await Promise.all([
+      fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' }),
+      getPlayerUser(),
+      getPlayerCatalog().catch(() => null)
+    ]);
+    if (!trackRes.ok) throw new Error('Não foi possível carregar a faixa.');
+    meta = await trackRes.json();
     if (!meta || !meta.ok || !meta.id) throw new Error((meta && meta.error) || 'Faixa indisponível.');
+    if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
+    if (user && ['premium', 'anual'].includes(user.plan)) {
+      closePlayerModalOverlay(overlay);
+      showToast('Você já é Premium — ouça sem alugar.');
+      return;
+    }
+    _rentState.track = {
+      id: meta.id,
+      albumId: meta.albumId || null,
+      trackNumber: Number(meta.trackNumber) || 0,
+      title: meta.title || 'Faixa sem título',
+      albumTitle: meta.albumTitle || '',
+      coverUrl: normalizeCoverUrl(meta.coverUrl, '')
+    };
+    const rentalPlans = Array.isArray(catalog?.rentalPlans) ? catalog.rentalPlans : [];
+    _rentState.plans.track = rentalPlans.filter((p) => p && p.trackId === _rentState.track.id && p.available !== false && Number(p.price) > 0);
+    _rentState.plans.album = rentalPlans.filter((p) => p && p.albumId && p.albumId === _rentState.track.albumId && p.available !== false && Number(p.price) > 0);
+    renderRentModalPlayer();
   } catch (err) {
     if (overlay.classList.contains('open')) { if (errEl) errEl.textContent = err.message || 'Erro ao carregar a faixa.'; if (optionsEl) optionsEl.innerHTML = ''; }
-    return;
   }
-  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
-  const user = await getPlayerUser();
-  if (user && ['premium', 'anual'].includes(user.plan)) {
-    closePlayerModalOverlay(overlay);
-    showToast('Você já é Premium — ouça sem alugar.');
-    return;
-  }
-  _rentState.track = {
-    id: meta.id,
-    albumId: meta.albumId || null,
-    trackNumber: Number(meta.trackNumber) || 0,
-    title: meta.title || 'Faixa sem título',
-    albumTitle: meta.albumTitle || '',
-    coverUrl: normalizeCoverUrl(meta.coverUrl, '')
-  };
-  let rentalPlans = [];
-  try {
-    const catalog = await getPlayerCatalog();
-    rentalPlans = Array.isArray(catalog.rentalPlans) ? catalog.rentalPlans : [];
-  } catch (err) { console.warn('[player] Catálogo de aluguéis indisponível:', err); }
-  _rentState.plans.track = rentalPlans.filter((p) => p && p.trackId === _rentState.track.id && p.available !== false && Number(p.price) > 0);
-  _rentState.plans.album = rentalPlans.filter((p) => p && p.albumId && p.albumId === _rentState.track.albumId && p.available !== false && Number(p.price) > 0);
-  renderRentModalPlayer();
 }
 
 function renderRentModalPlayer() {
