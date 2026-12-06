@@ -1,12 +1,18 @@
 'use strict';
 
 /* ============================================================
-   api/_storage.js — Cloudflare R2 via S3 API (v5 — auditado)
+   api/_storage.js — Armazenamento S3-compatível (v7 — R2 único)
    ------------------------------------------------------------
-   - Separação estrita de buckets (público/privado)
-   - Fluxo de quarentena + promoção atômica com validação de ETag
-   - Bloqueio de download/reprodução de objetos em quarentena
-   - Validação rigorosa de MIME, extensão e tamanho
+   ARQUITETURA OFICIAL (decisão do titular, 06/12/2026):
+     - Cloudflare R2 (S3-compatível) é o ÚNICO provedor de dados
+       (áudio completo, prévias e imagens)
+     - Cloudflare também na frente do domínio público (CDN/domínio)
+     - Backblaze B2 FOI REMOVIDO (a camada de provedor B2 do v6
+       foi retirada; envs B2_* não são mais lidas em nenhum lugar)
+   Separação estrita de buckets (público/privado)
+   Fluxo de quarentena + promoção atômica com validação de ETag
+   Bloqueio de download/reprodução de objetos em quarentena
+   Validação rigorosa de MIME, extensão e tamanho
    ============================================================
    v5 — patches da auditoria de 2026-11-26 aplicados:
    B-01 quarentena sempre no bucket privado (cópia entre buckets)
@@ -16,6 +22,12 @@
    B-10 purge em lote (DeleteObjects) · B-12 deleteObject honesto
    B-15 hosts internos bloqueados · B-16 maxAttempts=5
    B-19 uploadObject não escreve em quarentena
+   v6 — camada de provedor (B2/R2) + prefixos alinhados ao layout real
+   do bucket (premium/, previews/, images/).
+   v7 — B2 removido por decisão do titular ("uso R2 Cloudflare");
+   o provedor R2 passa a aceitar também os aliases genéricos
+   STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY,
+   STORAGE_PUBLIC_BUCKET e STORAGE_PRIVATE_BUCKET.
    ============================================================ */
 
 const crypto = require('crypto');
@@ -67,8 +79,31 @@ const QUARANTINE_TTL_HOURS_MAX = 24 * 30;
 const DIRECT_UPLOAD_KINDS = new Set(['image']);
 
 // ─────────────────────────────────────────────────────────────
-// Configuração
-// ─────────────────────────────────────────────────────────────
+// Configuração — Cloudflare R2, provedor único (v7)
+// ------------------------------------------------------------
+// ST-PROV (v7): Backblaze B2 foi removido. Variáveis aceitas:
+//   R2_ACCOUNT_ID            32 hex — id da conta Cloudflare
+//   R2_ACCESS_KEY_ID / STORAGE_ACCESS_KEY_ID
+//   R2_SECRET_ACCESS_KEY / STORAGE_SECRET_ACCESS_KEY
+//   R2_PUBLIC_BUCKET / STORAGE_PUBLIC_BUCKET      capas/prévias
+//   R2_PRIVATE_BUCKET / STORAGE_PRIVATE_BUCKET    áudio completo
+//   STORAGE_PUBLIC_BASE_URL / R2_PUBLIC_BASE_URL  domínio de entrega
+//                            (Cloudflare na frente do bucket)
+// O endpoint S3 é sempre derivado da conta: https://<id>.r2.cloudflarestorage.com
+// ------------------------------------------------------------
+function firstEnv(...names) {
+  for (const n of names) {
+    const v = String(process.env[n] || '').trim();
+    if (v) return v;
+  }
+  return '';
+}
+
+// v7: provedor único — não há mais detecção B2. Envs B2_* são ignoradas.
+function hasR2Config() {
+  return Boolean(firstEnv('R2_ACCOUNT_ID'));
+}
+
 function validatePublicUrl(urlStr) {
   if (!urlStr) return null;
   try {
@@ -97,24 +132,57 @@ function normalizePrefix(raw, fallback) {
 function getStorageConfig() {
   if (_configCache) return _configCache;
 
+  if (!hasR2Config()) {
+    throw new Error('[storage] Armazenamento R2 não configurado. '
+      + 'Defina R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, '
+      + 'R2_PUBLIC_BUCKET, R2_PRIVATE_BUCKET e STORAGE_PUBLIC_BASE_URL.');
+  }
+
+  // Prefixos (STORAGE_* → R2_*). Defaults seguem o layout REAL do
+  // bucket em produção (admin.js): áudio completo em premium/,
+  // prévias em previews/, imagens em images/.
+  const prefixes = {
+    'image': normalizePrefix(firstEnv('STORAGE_PREFIX_IMAGE', 'R2_PREFIX_IMAGE'), 'images'),
+    'audio-preview': normalizePrefix(firstEnv('STORAGE_PREFIX_PREVIEW', 'R2_PREFIX_PREVIEW'), 'previews'),
+    'audio-full': normalizePrefix(firstEnv('STORAGE_PREFIX_AUDIO', 'R2_PREFIX_AUDIO'), 'premium')
+  };
+
+  const prefixRe = /^[a-z][a-z0-9_-]{0,62}$/;
+  const prefixVals = Object.values(prefixes);
+  for (const p of prefixVals) {
+    if (!prefixRe.test(p)) throw new Error(`[storage] Prefixo "${p}" inválido.`);
+  }
+  if (new Set(prefixVals).size !== prefixVals.length) {
+    throw new Error('[storage] Prefixos de armazenamento devem ser distintos.');
+  }
+  // Correção Final: Prevenir colisão com o prefixo de quarentena
+  if (prefixVals.includes(QUARANTINE_PREFIX)) {
+    throw new Error('[storage] Prefixo definitivo não pode ser "_quarantine".');
+  }
+  // B-08 (v6 ajustado): "premium" é o namespace LEGADO do áudio completo —
+  // pode (e deve) ser o prefixo de audio-full; NUNCA de imagem/prévia,
+  // que colidiria com objetos antigos do bucket privado.
+  if (prefixes['image'] === 'premium' || prefixes['audio-preview'] === 'premium') {
+    throw new Error('[storage] Prefixo "premium" é reservado para áudio completo (namespace legado).');
+  }
+
+  // ── Cloudflare R2 — único provedor (v7) ──
   const accountId = String(process.env.R2_ACCOUNT_ID || '').trim();
-  const accessKeyId = String(process.env.R2_ACCESS_KEY_ID || '').trim();
-  const secretAccessKey = String(process.env.R2_SECRET_ACCESS_KEY || '').trim();
-  const publicBucket = String(process.env.R2_PUBLIC_BUCKET || '').trim();
-  const privateBucket = String(process.env.R2_PRIVATE_BUCKET || '').trim();
+  const accessKeyId = firstEnv('R2_ACCESS_KEY_ID', 'STORAGE_ACCESS_KEY_ID');
+  const secretAccessKey = firstEnv('R2_SECRET_ACCESS_KEY', 'STORAGE_SECRET_ACCESS_KEY');
+  const publicBucket = firstEnv('R2_PUBLIC_BUCKET', 'STORAGE_PUBLIC_BUCKET');
+  const privateBucket = firstEnv('R2_PRIVATE_BUCKET', 'STORAGE_PRIVATE_BUCKET');
 
   const s3Endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
   const s3Host = `${accountId}.r2.cloudflarestorage.com`;
 
-  const publicBaseUrl = validatePublicUrl(process.env.R2_PUBLIC_BASE_URL);
+  const publicBaseUrl = validatePublicUrl(firstEnv('STORAGE_PUBLIC_BASE_URL', 'R2_PUBLIC_BASE_URL'));
   if (!publicBaseUrl) {
-    throw new Error('[storage] R2_PUBLIC_BASE_URL é obrigatório e deve ser uma URL HTTPS válida (sem path/porta/query).');
+    throw new Error('[storage] STORAGE_PUBLIC_BASE_URL (ou R2_PUBLIC_BASE_URL) é obrigatório e deve ser uma URL HTTPS válida (sem path/porta/query).');
   }
 
-  const customImageDomain = validatePublicUrl(process.env.R2_CUSTOM_IMAGE_DOMAIN) || null;
-
   if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new Error('[storage] R2_ACCOUNT_ID inválido.');
-  if (!accessKeyId || !secretAccessKey) throw new Error('[storage] Credenciais R2 ausentes.');
+  if (!accessKeyId || !secretAccessKey) throw new Error('[storage] Credenciais R2 ausentes — defina R2_ACCESS_KEY_ID e R2_SECRET_ACCESS_KEY.');
 
   const bucketRe = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
   if (!bucketRe.test(publicBucket) || !bucketRe.test(privateBucket)) {
@@ -124,35 +192,18 @@ function getStorageConfig() {
     throw new Error('[storage] Buckets público e privado devem ser diferentes.');
   }
 
-  const prefixes = {
-    'image': normalizePrefix(process.env.R2_PREFIX_IMAGE, 'images'),
-    'audio-preview': normalizePrefix(process.env.R2_PREFIX_PREVIEW, 'preview'),
-    'audio-full': normalizePrefix(process.env.R2_PREFIX_AUDIO, 'audio')
-  };
-
-  const prefixRe = /^[a-z][a-z0-9_-]{0,62}$/;
-  const prefixVals = Object.values(prefixes);
-  for (const p of prefixVals) {
-    if (!prefixRe.test(p)) throw new Error(`[storage] Prefixo "${p}" inválido.`);
-  }
-  if (new Set(prefixVals).size !== prefixVals.length) {
-    throw new Error('[storage] Prefixos R2 devem ser distintos.');
-  }
-  // Correção Final: Prevenir colisão com o prefixo de quarentena
-  if (prefixVals.includes(QUARANTINE_PREFIX)) {
-    throw new Error('[storage] Prefixo definitivo não pode ser "_quarantine".');
-  }
-  if (prefixVals.includes('premium')) { // B-08: reservado (legado de áudio)
-    throw new Error('[storage] Prefixo "premium" é reservado (compatibilidade legada de áudio).');
-  }
-
-  _configCache = {
+  const config = {
+    provider: 'r2',
     accountId, accessKeyId, secretAccessKey,
     publicBucket, privateBucket,
     s3Endpoint, s3Host,
-    publicBaseUrl, customImageDomain,
+    region: 'auto',
+    publicBaseUrl,
+    customImageDomain: validatePublicUrl(firstEnv('STORAGE_CUSTOM_IMAGE_DOMAIN', 'R2_CUSTOM_IMAGE_DOMAIN')) || null,
     prefixes
   };
+
+  _configCache = config;
   return _configCache;
 }
 
@@ -160,9 +211,9 @@ function getS3Client() {
   if (!client) {
     const c = getStorageConfig();
     client = new S3Client({
-      region: 'auto',
+      region: c.region,                      // R2: 'auto'
       endpoint: c.s3Endpoint,
-      forcePathStyle: true,
+      forcePathStyle: true,                  // R2 aceita path-style
       maxAttempts: 5, // B-16: tolerância a 5xx transientes
       credentials: { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey }
     });
@@ -302,9 +353,9 @@ function inferKindFromKey(key) {
   // PC-01: prefixos lidos direto das envs — inferKind NÃO pode depender de
   // getStorageConfig (que lança com envs quebradas e transformava erro de
   // configuração em "Caminho inválido." em download/stream/test-path).
-  const pPreview = normalizePrefix(process.env.R2_PREFIX_PREVIEW, 'preview');
-  const pFull = normalizePrefix(process.env.R2_PREFIX_AUDIO, 'audio');
-  const pImage = normalizePrefix(process.env.R2_PREFIX_IMAGE, 'images');
+  const pPreview = normalizePrefix(firstEnv('STORAGE_PREFIX_PREVIEW', 'R2_PREFIX_PREVIEW'), 'previews');
+  const pFull = normalizePrefix(firstEnv('STORAGE_PREFIX_AUDIO', 'R2_PREFIX_AUDIO'), 'premium');
+  const pImage = normalizePrefix(firstEnv('STORAGE_PREFIX_IMAGE', 'R2_PREFIX_IMAGE'), 'images');
   if (first === pPreview) return 'audio-preview';
   if (first === pFull) return 'audio-full';
   if (first === pImage) return 'image';
@@ -769,16 +820,22 @@ async function purgeOldQuarantine(olderThanHours = QUARANTINE_TTL_HOURS_DEFAULT)
 
 // ─────────────────────────────────────────────────────────────
 // CDN público efetivo (PC-01) — prévias e fallback de playback.
-// Env R2_PUBLIC_BASE_URL (https, sem path/porta) tem prioridade; sem env
-// válida, usa o CDN público padrão do projeto. NÃO usa getStorageConfig
-// (que lança com envs quebradas — prévia/playback não podem depender disso).
+// Env STORAGE_PUBLIC_BASE_URL (alias R2_PUBLIC_BASE_URL, https, sem
+// path/porta) tem prioridade. Sem env, cai no domínio r2.dev padrão do
+// bucket público (comportamento histórico do R2 preservado).
+// NÃO usa getStorageConfig (que lança com envs quebradas — prévia/playback
+// não podem depender disso).
 // ─────────────────────────────────────────────────────────────
-const PUBLIC_CDN_FALLBACK = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
+const LEGACY_R2_CDN_FALLBACK = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
+
+function publicBaseUrlEnvValue() {
+  return firstEnv('STORAGE_PUBLIC_BASE_URL', 'R2_PUBLIC_BASE_URL');
+}
 
 function getPublicBaseUrl() {
-  const base = String(process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  const base = publicBaseUrlEnvValue().replace(/\/+$/, '');
   if (/^https:\/\/[^/]+$/.test(base)) return base;
-  return PUBLIC_CDN_FALLBACK;
+  return LEGACY_R2_CDN_FALLBACK;
 }
 
 function publicObjectUrl(key) {
@@ -850,10 +907,10 @@ async function getFullDeliveryUrl(objectKey) {
 
   const probed = await probePublicObject(objectKey);
   if (probed === true) {
-    console.warn('[storage] áudio completo servido por CDN público — corrija as envs de R2 (a URL fica exposta).');
+    console.warn('[storage] áudio completo servido por CDN público — corrija as envs do provedor de storage (a URL fica exposta).');
     return { url: publicObjectUrl(objectKey), via: 'public-cdn' };
   }
-  return { error: 'Falha ao gerar link — verifique as envs de R2 (conta/chaves/bucket).' };
+  return { error: 'Falha ao gerar link — verifique as envs do provedor de storage (endpoint/credenciais/bucket).' };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -886,7 +943,7 @@ module.exports = {
   getPrefixForKind, inferKindFromKey, resolveBucket,
   validateObjectKey, validateFilename, validateExtForKind,
   validateMimeForKind, validateMimeExtConsistency, getPublicR2Config,
-  getPublicBaseUrl, publicObjectUrl, probePublicObject, getFullDeliveryUrl,
+  getPublicBaseUrl, publicBaseUrlEnvValue, publicObjectUrl, probePublicObject, getFullDeliveryUrl,
   ALLOWED_MEDIA, EXT_TO_MIMES, DIRECT_UPLOAD_KINDS,
   promoteFromQuarantine, buildQuarantinePath, isQuarantinePath,
   deleteObject, purgeOldQuarantine,
