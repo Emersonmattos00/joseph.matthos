@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v31'; // BUMP (AUD 05/12/2026): binding global sempre roda (Alugar/Assinar funcionam na 2ª visita/volta do MP), preço coerente no player, aluguel/assinar em paralelo, admin.css só no painel, cache /js de 1h→5min. Sem isto, visitantes continuariam com os assets antigos cacheados.
+const CACHE_VERSION = 'jm-v32'; // BUMP (AUD 05/12/2026): binding global sempre roda (Alugar/Assinar funcionam na 2ª visita/volta do MP), preço coerente no player, aluguel/assinar em paralelo, admin.css só no painel, cache /js de 1h→5min. Sem isto, visitantes continuariam com os assets antigos cacheados.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
