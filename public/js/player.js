@@ -1548,7 +1548,7 @@ window.toggleShuffle = () => {
   if (shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, currentTrackId);
   else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; shuffleQueueContextKey = null; ++shuffleQueueVersion; }
   syncShuffleRepeatButtons();
-  showToast(shuffleEnabled ? 'Aleatório ativado' : 'Aleatório desativado');
+  showToast(shuffleEnabled ? 'Aleatório do' : 'Aleatório desdo');
 };
 window.toggleRepeat = () => {
   if (repeatMode === 'off') repeatMode = 'all';
@@ -1654,8 +1654,8 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
-      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
-      : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
+      ? ``
+      : '';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
     if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
