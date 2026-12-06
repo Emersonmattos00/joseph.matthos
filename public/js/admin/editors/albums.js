@@ -1,6 +1,11 @@
 /* ============================================================
-   js/admin/editors/albums.js — v10.4 (Audit-Ready + MP-03: player único)
+   js/admin/editors/albums.js — v10.5 (Audit-Ready + MP-03 + DISCO-01)
    ============================================================
+   DISCO-01 (06/12/2026 — "álbuns devem refletir a discografia do painel"):
+   - Novo álbum e nova faixa nascem PUBLICADOS por padrão (checkbox marcado);
+   - Badge de rascunho esclarecido: "Oculto do site" — desmarcar "Publicar"
+     esconde do site sem apagar;
+   - Backend passou a respeitar o checkbox na CRIAÇÃO (antes ignorava).
    v10 + auditoria completa:
    1. Validação de domínio robusta (subdomínio legítimo)
    2. Sem fallback para URL assinada sem type
@@ -42,9 +47,22 @@ import { uploadAudioPreview, uploadAudioFull } from '../uploads.js';
 
 // ─────────────────────────────────────────────────────────────
 // Configuração
-// ─────────────────────────────────────────────────────────────
-const R2_PUBLIC_BASE = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
-const ALLOWED_MEDIA_HOSTS = ['r2.dev', 'r2.cloudflarestorage.com', 'josephmatthos.com.br'];
+// ------------------------------------------------------------
+// AUDIT 06/12/2026: base pública sincronizada com o backend
+// (storage-config → STORAGE_PUBLIC_BASE_URL, ex.: Cloudflare na frente
+// do bucket R2). Fallback legado mantido; override: JM_ADMIN_CDN_BASE.
+// Hosts de mídia autorizados incluem r2.dev/r2.cloudflarestorage.com e workers.dev.
+const R2_PUBLIC_BASE_DEFAULT = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
+let R2_PUBLIC_BASE = String(window.JM_ADMIN_CDN_BASE || '').replace(/\/+$/, '') || R2_PUBLIC_BASE_DEFAULT;
+const ALLOWED_MEDIA_HOSTS = ['josephmatthos.com.br', 'r2.dev', 'r2.cloudflarestorage.com', 'workers.dev'];
+(async () => {
+  try {
+    const cfg = await apiFetch('storage-config');
+    if (cfg && cfg.ok && /^https:\/\/[^/]+$/.test(String(cfg.publicBaseUrl || ''))) {
+      R2_PUBLIC_BASE = String(cfg.publicBaseUrl).replace(/\/+$/, '');
+    }
+  } catch { /* editor funciona com o fallback */ }
+})();
 const MAX_TRACK_PRICE_CENTS = 999900;
 const MAX_AUDIO_FILE_SIZE = 200 * 1024 * 1024;
 const MIN_ALBUM_YEAR = 1900;
@@ -857,7 +875,7 @@ function renderAlbumBlock(album) {
         <div class="album-info">
           <div class="album-title">
             ${esc(album.title)}
-            <span class="album-badge ${isPublished ? 'premium' : ''}">${isPublished ? 'Publicado' : 'Rascunho'}</span>
+            <span class="album-badge ${isPublished ? 'premium' : ''}" title="${isPublished ? 'Visível no site' : 'Desmarque→marque Publicar para exibir'}">${isPublished ? 'Publicado' : 'Oculto do site'}</span>
           </div>
           <div class="album-meta">
             <span class="gold">ÁLBUM</span> · ${album.year || '—'} · ${trackCount} faixa${trackCount === 1 ? '' : 's'}
@@ -937,8 +955,8 @@ function renderTrackRow(albumId, track, idx) {
 
   const isPublished = track.status === 'PUBLISHED' || track.published;
   const statusBadge = isPublished
-    ? '<span class="badge-mini badge-premium">Pub</span>'
-    : '<span class="badge-mini badge-free">Rasc</span>';
+    ? '<span class="badge-mini badge-premium" title="Visível no site">Pub</span>'
+    : '<span class="badge-mini badge-free" title="Oculta do site (sem apagar)">Oculto</span>';
 
   const price = Number(track.priceCents || track.price_cents) || 0;
 
@@ -986,7 +1004,7 @@ function renderTrackRow(albumId, track, idx) {
 // ─────────────────────────────────────────────────────────────
 function openAlbumModal(album) {
   const isNew = !album;
-  const a = album || { id: '', title: '', coverUrl: '', year: new Date().getFullYear(), published: false };
+  const a = album || { id: '', title: '', coverUrl: '', year: new Date().getFullYear(), published: true }; // DISCO-01: nasce publicado
 
   openAdminModal(`
     <h3>${isNew ? 'Novo álbum' : 'Editar álbum'}</h3>
@@ -1000,6 +1018,7 @@ function openAlbumModal(album) {
     </div>
     <div class="form-group">
       <label style="display:flex;align-items:center;gap:0.5rem;"><input type="checkbox" id="albumPublished" ${a.published ? 'checked' : ''}> Publicar álbum</label>
+      <span class="hint" style="color:var(--text-dim);font-size:0.78rem;">Marcado = aparece no site na hora. Desmarcado = fica só no painel (sem apagar).</span>
     </div>
     <div class="form-error" id="albumError"></div>
     <div style="display:flex;gap:0.7rem;justify-content:flex-end;margin-top:1.5rem;">
@@ -1048,7 +1067,7 @@ function openAlbumModal(album) {
 // ─────────────────────────────────────────────────────────────
 function openTrackModal(albumId, track) {
   const isNew = !track;
-  const t = track || { id: null, title: '', duration: '', priceCents: 499, status: 'DRAFT', previewPath: null, fullPath: null, lyrics: [] };
+  const t = track || { id: null, title: '', duration: '', priceCents: 499, status: 'PUBLISHED', previewPath: null, fullPath: null, lyrics: [] }; // DISCO-01: nasce publicada
   const lyricsText = Array.isArray(t.lyrics) && t.lyrics.length ? JSON.stringify(t.lyrics, null, 2) : '[]';
 
   openAdminModal(`
@@ -1068,6 +1087,7 @@ function openTrackModal(albumId, track) {
     </div>
     <div class="form-group">
       <label style="display:flex;align-items:center;gap:0.5rem;"><input type="checkbox" id="trackPublished" ${t.status === 'PUBLISHED' ? 'checked' : ''}> Publicar faixa</label>
+      <span class="hint" style="color:var(--text-dim);font-size:0.78rem;">Marcado = a faixa aparece no site na hora. Desmarcado = oculta (sem apagar).</span>
     </div>
 
     <div class="admin-card" style="padding:1rem;margin-bottom:1rem;">
@@ -1289,7 +1309,7 @@ function bindTrackPathSet({ buttonSel, field, albumId, track }) {
     const isPreview = field === 'previewPath';
     const example = isPreview ? 'previews/ser-nao-ser.mp3' : 'premium/mentalidadedeourov1/ser-nao-ser.mp3';
     const input = window.prompt(
-      `Cole a URL completa do áudio (https://pub-…r2.dev/${example}) ou só a chave do objeto:`,
+      `Cole a URL completa do áudio do domínio público (ex.: https://cdn.josephmatthos.com.br/${example}) ou só a chave do objeto:`,
       current || ''
     );
     if (input === null) return;
