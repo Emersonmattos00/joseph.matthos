@@ -692,7 +692,11 @@ function collectAllTracks() {
         trackId,
         trackIndex,
         title: track.title || '—',
-        albumTitle: album.title || ''
+        albumTitle: album.title || '',
+        // RAD-01 v2: o /api/public projeta por faixa se existe áudio
+        // completo (streamKey no servidor). A rádio usa isto para não
+        // enfileirar faixa que só tem prévia.
+        hasFullAudio: track.hasFullAudio === true
       });
     }
   }
