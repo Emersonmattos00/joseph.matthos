@@ -73,7 +73,10 @@ app.use((req, res, next) => {
 });
 
 // ─── APIs ──────────────────────────────────────────────────
-const apiFiles = ['public', 'auth', 'stream', 'payments', 'admin'];
+// 'health' também: existia em api/health.js mas não estava nesta lista —
+// no runtime Node (Render/EC2) /api/health devolvia 404 e o diagnóstico de
+// banco (Vercel serve o arquivo sozinho) ficava indisponível.
+const apiFiles = ['public', 'auth', 'stream', 'payments', 'admin', 'health'];
 
 for (const name of apiFiles) {
   try {
