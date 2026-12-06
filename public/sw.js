@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v30'; // BUMP (NB-02/LYR/MS-01b 05/12/2026): MediaSession completo no player do index/rádio (todos os botões na notificação do celular), letra sincronizada no /player.html e mini-player do painel. Sem isto, visitantes continuariam com os assets antigos cacheados.
+const CACHE_VERSION = 'jm-v31'; // BUMP (AUD 05/12/2026): binding global sempre roda (Alugar/Assinar funcionam na 2ª visita/volta do MP), preço coerente no player, aluguel/assinar em paralelo, admin.css só no painel, cache /js de 1h→5min. Sem isto, visitantes continuariam com os assets antigos cacheados.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
