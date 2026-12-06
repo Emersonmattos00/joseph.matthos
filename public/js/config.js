@@ -118,7 +118,7 @@ export const DEFAULT_CONTENT = {
 
   discografia: {
     title: "Disco<span class=\"gold\">grafia</span>",
-    subtitle: "Explore álbuns, EPs e singles. Visitantes ouvem prévias de 30s. Assinantes Premium têm acesso completo + downloads."
+    subtitle: "Explore álbuns, EPs e singles. Visitantes ouvem prévias de 30s. Assinantes Premium têm acesso completo ao catálogo." // AUD-J2 (05/12/2026): removida a promessa de "downloads" — os Termos de Uso (§5) garantem acesso via streaming, sem download do arquivo de áudio; o copy não pode contradizer o contrato.
   },
 
   playlists: [
