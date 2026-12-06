@@ -211,7 +211,14 @@ async function boot() {
   safeRun('initPlayer', initPlayer);
   runCatalogSteps(failures);
   safeRun('updateAuthUI', updateAuthUI);
-  if (!hydrated) safeRun('bindGlobalEvents', bindGlobalEvents);
+  // AUD-01 (05/12/2026 — "botão de alugar e de assinar não funcionam /
+  // direcionam para o index"): o binding era PULADO quando o catálogo era
+  // hidratado do snapshot (sessionStorage). Mas handlers de evento não
+  // sobrevivem a um reload — na 2ª visita, no F5 e na volta do Mercado
+  // Pago nenhum botão era ligado: "Alugar", "Assinar", login, modais,
+  // tudo morto. bindGlobalEvents roda UMA vez por carga: sempre chamar,
+  // hidratou ou não (guards dataset.bound evitam duplo-bind interno).
+  safeRun('bindGlobalEvents', bindGlobalEvents);
 
   try {
       initRadio({
