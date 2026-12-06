@@ -323,8 +323,8 @@
         Marco Civil da Internet (Lei nº 12.965/2014).
       </p>
       <p class="update-date">
-        Última atualização: <time datetime="2026-12-02">2 de dezembro de 2026</time>
-        · Versão 1.3
+        Última atualização: <time datetime="2026-12-05">5 de dezembro de 2026</time>
+        · Versão 1.4
       </p>
     </header>
 
@@ -387,8 +387,8 @@
       <h3>2.2 Dados coletados automaticamente</h3>
       <ul>
         <li>Dados técnicos registrados pelo provedor de hospedagem (Vercel) e pelo serviço de banco de dados (Neon), como endereço IP, navegador e sistema operacional;</li>
-        <li><strong>Registros de segurança de autenticação:</strong> eventos de cadastro, login, renovação de sessão e logout, com resultado, hash do e-mail (não o e-mail em texto puro), endereço IP e navegador — usados exclusivamente para prevenção a fraudes e auditoria;</li>
-        <li><strong>Estatísticas de reprodução:</strong> faixa reproduzida, tempo reproduzido e origem do acesso, associadas à sua conta quando autenticada — usadas apenas para métricas agregadas do artista;</li>
+        <li><strong>Registros de segurança de autenticação:</strong> eventos de cadastro, login, renovação de sessão e logout, com resultado, hash do e-mail (não o e-mail em texto puro) e endereço IP — usados exclusivamente para prevenção a fraudes e auditoria;</li>
+        <li><strong>Uso da plataforma:</strong> não realizamos rastreamento individual de navegação ou de reprodução. Contadores de uso, caso sejam ativados em versão futura, serão sempre <strong>agregados e anonimizados</strong> antes de qualquer armazenamento — sem associação à sua conta ou pessoa;</li>
         <li><strong>Registros técnicos de eventos de pagamento:</strong> cargas recebidas do Mercado Pago, usadas para conciliação e prevenção a erros de cobrança;</li>
         <li>Metadados de arquivos enviados (nome, tamanho, tipo MIME, data de upload) armazenados no banco de dados;</li>
         <li>Logs de acesso e erro retidos por curtos períodos para fins de segurança e diagnóstico.</li>
@@ -467,8 +467,8 @@
         <li><strong>Vercel (hospedagem e APIs):</strong> executa a plataforma e processa logs de acesso para operação do site;</li>
         <li><strong>Neon (banco de dados PostgreSQL gerenciado):</strong> processa dados de conta, assinaturas, aluguéis e metadados;</li>
         <li><strong>Upstash (Redis gerenciado):</strong> armazena, por curto período, contadores de controle de taxa (rate limiting) construídos a partir de <em>hashes</em> de IP, e-mail ou identificador de conta, para proteger endpoints sensíveis (login, cadastro, pagamento) contra abuso; não armazena conteúdo pessoal nem histórico de navegação;</li>
-        <li><strong>Cloudflare (armazenamento e CDN):</strong> armazena arquivos de áudio, prévias e imagens (Cloudflare R2) e os distribui pela CDN, incluindo <code>cdn.josephmatthos.com.br</code>; também entrega ícones via cdnjs (Font Awesome);</li>
-        <li><strong>Mercado Pago (pagamentos):</strong> atua como controlador independente dos dados de pagamento. Recomendamos ler a <a href="https://www.mercadopago.com.br/privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade do Mercado Pago</a>;</li>
+        <li><strong>Cloudflare e Backblaze (armazenamento e CDN):</strong> armazenam arquivos de áudio, prévias e imagens (Cloudflare R2, com Backblaze B2 como armazenamento de redundância) e os distribuem pela CDN, incluindo <code>cdn.josephmatthos.com.br</code>; também entrega ícones via cdnjs (Font Awesome);</li>
+        <li><strong>Mercado Pago (pagamentos):</strong> atua como controlador independente dos dados de pagamento. Ao criar uma cobrança, o seu e-mail de cadastro é compartilhado com o Mercado Pago como identificador do pagador; na confirmação, o retorno da cobrança é associado à sua assinatura ou aluguel. Recomendamos ler a <a href="https://www.mercadopago.com.br/privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade do Mercado Pago</a>;</li>
         <li><strong>Resend (e-mails transacionais):</strong> entrega as confirmações de aluguel e de ativação de assinatura; recebe o seu endereço de e-mail como destinatário da mensagem;</li>
         <li><strong>Google (AdSense e Fonts):</strong> exibição de anúncios e carregamento de fontes;</li>
         <li><strong>Obrigação legal:</strong> por ordem judicial ou requisição de autoridade competente;</li>
@@ -593,10 +593,11 @@
         funcionamento da plataforma.
       </p>
       <p>
-        Respeitamos o sinal <code>Do Not Track</code> (DNT) do navegador. Quando
-        ativado, não utilizamos tecnologias analíticas próprias de rastreamento
-        — mas os cookies de publicidade do Google podem continuar ativos,
-        conforme configurado nos controles de anúncios do Google.
+        A plataforma <strong>não utiliza tecnologias próprias de rastreamento
+        individual</strong> — nem quando o sinal <code>Do Not Track</code>
+        (DNT) está ativado, nem quando está desativado. Os cookies de
+        publicidade do Google podem continuar ativos, conforme configurado
+        nos controles de anúncios do Google.
       </p>
     </section>
 
