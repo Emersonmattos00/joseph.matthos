@@ -95,7 +95,13 @@
      ícone (torre de rádio) virou SVG inline como os demais do site.
      Removê-lo elimina uma requisição cross-origin na frente da 1ª pintura. -->
 <link rel="stylesheet" href="css/style.css?v=1008">
-<link rel="stylesheet" href="css/admin.css">
+<!-- AUD-05 (05/12/2026 — delays): css/admin.css (33KB) é EXCLUSIVO do painel
+     e era render-blocking para 100% dos visitantes. Agora é injetado dentro
+     de loadAdmin() (gatilho ?admin / Ctrl+Shift+A) — ver fim do <body>. -->
+<!-- AUD-06: Google Fonts deixou de ser render-blocking (media=print → all
+     após a carga). A 1ª pintura não espera mais a folha cross-origin. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet"></noscript>
 </head>
 <body>
 
@@ -676,7 +682,7 @@
   <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
 </div>
 
-<script type="module" src="js/site.js?v=1009"></script>
+<script type="module" src="js/site.js?v=1010"></script>
 <!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
      de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
      módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
@@ -687,6 +693,14 @@
     var loadAdmin = function () {
       if (loaded) return;
       loaded = true;
+      // AUD-05: o CSS do painel entra só na ativação do painel.
+      if (!document.querySelector('link[data-admin-css]')) {
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = 'css/admin.css';
+        l.setAttribute('data-admin-css', '1');
+        document.head.appendChild(l);
+      }
       import('./js/admin/index.js').catch(function (e) {
         loaded = false;
         console.error('[admin] falha ao carregar painel:', e);
