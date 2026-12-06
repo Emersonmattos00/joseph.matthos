@@ -16,6 +16,10 @@
    R-06 (P2): _radioOpening é resetado em pageshow (bfcache) e
        antes da navegação no modo legado — botão não morre após
        voltar por Back.
+   R-07 (P1, 06/12/2026 — "rádio toca prévias para premium"): a
+       fila só aceita faixas com áudio completo (hasFullAudio ===
+       true, projetado pelo /api/public). Faixa sem áudio completo
+       só teria prévia para entregar — mesmo com assinatura ativa.
    API pública preservada: initRadio, openRadioModal,
    onRadioTrackEnded, syncRadioOnTrackChange, isRadioActive,
    resetRadio. Dependências opcionais aceitas: setQueue,
@@ -258,8 +262,25 @@ export function openRadioModal(options = {}) {
       return false;
     }
 
+    // R-07 (06/12/2026 — "rádio toca prévias para premium"): a fila só
+    // aceita faixa com áudio completo. Faixa sem áudio completo no
+    // servidor tem apenas prévia para entregar — mesmo com assinatura
+    // ativa — então não pode entrar na rádio.
+    const fullAudioTracks = allTracks.filter(
+      track => track.hasFullAudio === true
+    );
+
+    if (!fullAudioTracks.length) {
+      notify(
+        'Nenhuma faixa com áudio completo disponível para a rádio.'
+      );
+
+      _radioOpening = false;
+      return false;
+    }
+
     // Normaliza e elimina faixas inválidas.
-    const validTracks = allTracks
+    const validTracks = fullAudioTracks
       .map(normalizeTrack)
       .filter(Boolean);
 
