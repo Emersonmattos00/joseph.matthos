@@ -24,8 +24,11 @@ services:
         sync: false
       - key: ADMIN_SESSION_SECRET
         sync: false
+      # AUD 06/12/2026: incluía só o domínio onrender — login em
+      # josephmatthos.com.br era bloqueado por CSRF ("Origem não permitida").
+      # www/apex/app são canonizados pelo _lib.js.
       - key: ALLOWED_ORIGINS
-        value: https://josephmatthos.onrender.com
+        value: https://josephmatthos.com.br,https://www.josephmatthos.com.br,https://app.josephmatthos.com.br,https://josephmatthos.onrender.com
 
       # S-04a (auditoria 03/12/2026): no Render, o IP real do cliente chega
       # pelo proxy. Sem isso, TODAS as requisições compartilham o IP do
