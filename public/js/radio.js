@@ -262,13 +262,19 @@ export function openRadioModal(options = {}) {
       return false;
     }
 
-    // R-07 (06/12/2026 — "rádio toca prévias para premium"): a fila só
-    // aceita faixa com áudio completo. Faixa sem áudio completo no
-    // servidor tem apenas prévia para entregar — mesmo com assinatura
-    // ativa — então não pode entrar na rádio.
-    const fullAudioTracks = allTracks.filter(
-      track => track.hasFullAudio === true
+    // R-07 (06/12/2026 — "rádio toca prévias para premium") + v3 (deploy
+    // parcial): a fila só aceita faixa com áudio completo. Faixa sem áudio
+    // completo no servidor tem apenas prévia para entregar — mesmo com
+    // assinatura ativa. Se a API do catálogo for antiga (NENHUMA faixa
+    // traz a flag), enfileira tudo: o /api/stream nega a prévia-only com
+    // 404 e o player pula para outra — o assinante nunca ouve prévia.
+    const anyFlag = allTracks.some(
+      track => typeof track.hasFullAudio === 'boolean'
     );
+
+    const fullAudioTracks = anyFlag
+      ? allTracks.filter(track => track.hasFullAudio === true)
+      : allTracks.slice();
 
     if (!fullAudioTracks.length) {
       notify(
