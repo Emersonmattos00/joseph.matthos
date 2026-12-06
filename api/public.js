@@ -465,7 +465,8 @@ async function getAlbumsPublic() {
 
 async function getTracksPublic(albumIds) {
   if (!Array.isArray(albumIds) || albumIds.length === 0) return [];
-  return db.select(trackFields()).from(schema.tracks)
+  const rows = await db.select({ ...trackFields(), streamKey: schema.tracks.streamKey })
+    .from(schema.tracks)
     .where(and(
       inArray(schema.tracks.albumId, albumIds),
       eq(schema.tracks.status, 'PUBLISHED')
@@ -476,6 +477,10 @@ async function getTracksPublic(albumIds) {
       asc(schema.tracks.createdAt),
       asc(schema.tracks.id)
     );
+  // RAD-01 (06/12/2026 — "rádio só com áudio completo"): expõe APENAS o
+  // booleano — a chave interna do R2 nunca sai da API. O player usa este
+  // flag para não colocar na fila da rádio faixas que só têm prévia.
+  return rows.map(({ streamKey, ...t }) => ({ ...t, hasFullAudio: Boolean(streamKey) }));
 }
 
 /* ─── Handler ────────────────────────────────────────────── */
@@ -517,6 +522,48 @@ const __apiHandler = async (req, res) => {
   const albumId = req.query?.album;
 
   if (trackId && albumId) return sendJson(res, 400, { ok: false, error: 'INVALID_QUERY' });
+
+  // RAD-01 v3 (06/12/2026 — deploy parcial em produção): fila da rádio
+  // montada NO SERVIDOR — só faixas PUBLISHED com áudio completo
+  // (stream_key no R2). É a fonte de verdade do player (aba rádio) e
+  // resolve de vez o caso "front novo + API velha": sem este ramo o
+  // catálogo antigo não projeta hasFullAudio e a rádio morre com fila
+  // vazia. Também evita baixar o catálogo inteiro (~700KB em produção)
+  // para embaralhar ~10KB de fila. A chave interna do R2 NUNCA sai aqui.
+  if (req.query?.radio === '1') {
+    try {
+      const { isNotNull } = require('drizzle-orm');
+      const [rows, albumRows] = await Promise.all([
+        db.select({
+          id: schema.tracks.id,
+          albumId: schema.tracks.albumId,
+          title: schema.tracks.title,
+          trackNumber: schema.tracks.trackNumber
+        }).from(schema.tracks)
+          .where(and(
+            eq(schema.tracks.status, 'PUBLISHED'),
+            isNotNull(schema.tracks.streamKey)
+          ))
+          .orderBy(asc(schema.tracks.albumId), asc(schema.tracks.trackNumber), asc(schema.tracks.id))
+          .limit(3000),
+        db.select({ id: schema.albums.id, coverUrl: schema.albums.coverUrl })
+          .from(schema.albums)
+      ]);
+      const covers = {};
+      for (const al of albumRows) {
+        if (al?.id) covers[al.id] = al.coverUrl || '';
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        radioTracks: rows,
+        covers,
+        total: rows.length
+      });
+    } catch (err) {
+      console.error('[public] radio=1 falhou:', describeError(err));
+      return sendJson(res, 503, { ok: false, error: 'RADIO_QUEUE_UNAVAILABLE' });
+    }
+  }
 
   try {
     if (trackId) {
@@ -809,3 +856,5 @@ const __apiHandler = async (req, res) => {
 // RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
 // serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
 module.exports = async (req, res) => runWithGuard('public', req, res, () => __apiHandler(req, res));
+// Chamado por api/admin.js após mutações do painel (cache de 45s do catálogo).
+module.exports.__clearCatalogCache = () => { catalogCache.data = null; catalogCache.expiresAt = 0; };
