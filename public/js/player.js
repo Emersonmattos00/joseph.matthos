@@ -1548,7 +1548,7 @@ window.toggleShuffle = () => {
   if (shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, currentTrackId);
   else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; shuffleQueueContextKey = null; ++shuffleQueueVersion; }
   syncShuffleRepeatButtons();
-  showToast(shuffleEnabled ? 'Aleatório do' : 'Aleatório desdo');
+  showToast(shuffleEnabled ? 'Aleatório ativado' : 'Aleatório desativado');
 };
 window.toggleRepeat = () => {
   if (repeatMode === 'off') repeatMode = 'all';
@@ -1612,10 +1612,12 @@ async function buildRadioTracks() {
     const id = normalizeTrackId(t?.id);
     if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
   }));
-  // RAD-01 (06/12/2026 — "fila somente com áudio completo"): faixas que só
-  // têm prévia ficam de fora — o assinante nunca cai numa prévia de 30s no
-  // meio da rádio. Flag ausente (cache antigo) continua elegível.
-  const queue = Array.from(map.values()).filter(t => t.hasFullAudio !== false);
+  // RAD-01 v2 (06/12/2026 — "continua com prévias"): filtro ESTRITO —
+  // só entra na fila quem TEM áudio completo (hasFullAudio === true).
+  // A leniência anterior (flag ausente = elegível) deixava faixa
+  // prévia-only de payload/cache antigo vazar prévia de 30s no meio da
+  // rádio. O assinante premium nunca ouve prévia aqui.
+  const queue = Array.from(map.values()).filter(t => t.hasFullAudio === true);
   return queue;
 }
 function syncRadioControls() {
