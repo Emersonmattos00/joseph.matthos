@@ -848,8 +848,20 @@ function setupMediaSessionHandlers() {
        updatePositionState();
      }
    }],
-   ['stop', () => requestPause()]
+   ['stop', () => requestPause()],
+   // MS-02: ❤️ da notificação (quando o Chrome expõe as ações de like)
+   // curtir/descurtir a faixa atual usando a mesma mecânica do botão.
+   ['likethumbsup', () => toggleLikeCurrent(true)],
+   ['likethumbsdown', () => toggleLikeCurrent(false)]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
+}
+// Like pela notificação: mesma mecânica do botão de curtir (jm_like_<id>).
+function toggleLikeCurrent(force) {
+  if (!currentTrackId) return;
+  const key = `jm_like_${currentTrackId}`;
+  const lk = getLikeState(key);
+  const next = typeof force === 'boolean' ? force : !lk;
+  if (setLikeState(key, next)) { syncLikeUI(currentTrackId, next); }
 }
 
 // MS-01: espelha a posição real do áudio para a notificação do sistema
@@ -897,6 +909,9 @@ function showPlayerLoadError(err) {
 
 function updatePlayerUI(meta) {
   if (!meta) return;
+  // MS-02 (06/12/2026): a aba do navegador e a notificação mostram
+  // "Faixa — Joseph Matthos" em vez do estático "Tocando — Joseph Matthos".
+  document.title = `${meta.title || 'Faixa'} — Joseph Matthos`;
   const c = normalizeCoverUrl(meta.coverUrl);
   if (els.title) els.title.textContent = meta.title;
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
@@ -1597,7 +1612,11 @@ async function buildRadioTracks() {
     const id = normalizeTrackId(t?.id);
     if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
   }));
-  return Array.from(map.values());
+  // RAD-01 (06/12/2026 — "fila somente com áudio completo"): faixas que só
+  // têm prévia ficam de fora — o assinante nunca cai numa prévia de 30s no
+  // meio da rádio. Flag ausente (cache antigo) continua elegível.
+  const queue = Array.from(map.values()).filter(t => t.hasFullAudio !== false);
+  return queue;
 }
 function syncRadioControls() {
   const sh = document.getElementById('radioShuffleBtn');
@@ -1652,7 +1671,7 @@ async function startRadio() {
     if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
     if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
     const tracks = await buildRadioTracks();
-    if (!tracks.length) { showToast('Nenhuma faixa publicada disponível.'); renderRadioTab('idle'); return; }
+    if (!tracks.length) { showToast('Nenhuma faixa com áudio completo disponível.'); renderRadioTab('idle'); return; }
     radioTrackTotal = tracks.length;
     const radioContext = { type: 'radio', id: 'radio-jm', name: 'Rádio Joseph Matthos', tracks };
     const first = tracks[Math.floor(Math.random() * tracks.length)];
