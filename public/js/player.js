@@ -1658,7 +1658,7 @@ function renderRadioTab(state) {
       : '';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
-    if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
+    if (info) info.textContent = '';
   }
   syncRadioControls();
 }
