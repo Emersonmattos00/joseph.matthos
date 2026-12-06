@@ -29,7 +29,7 @@ import { renderSocialEditor, bindSocialsAddButton } from './editors/socials.js';
 import { getByPath, setByPath } from './ui/dom.js';
 import { toast } from './ui/toast.js';
 import { renderBackupInfo } from './backup.js';
-import { initAdminMiniPlayer } from './miniplayer.js'; // MP-01
+import { initAdminMiniPlayer } from './miniplayer.js?v=45'; // MP-01
 import { DEFAULT_CONTENT } from '../config.js';
 import { safeMediaUrl } from '../utils.js';
 
