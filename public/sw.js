@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v29'; // BUMP (CAT/CV/MS 04/12/2026): catálogo resiliente (sem 500 + auto-retry), capa grande no celular, MediaSession completo. Sem isto, visitantes continuariam com os assets antigos cacheados.
+const CACHE_VERSION = 'jm-v30'; // BUMP (NB-02/LYR/MS-01b 05/12/2026): MediaSession completo no player do index/rádio (todos os botões na notificação do celular), letra sincronizada no /player.html e mini-player do painel. Sem isto, visitantes continuariam com os assets antigos cacheados.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
