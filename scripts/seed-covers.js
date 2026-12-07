@@ -37,7 +37,7 @@ const COVERS = {
   'poesia-viva': 'poesiaviva.webp',
 };
 
-const B2_BASE = 'https://f005.backblazeb2.com/file/joseph.matthos/assets/img';
+const CDN_BASE = (process.env.STORAGE_PUBLIC_BASE_URL || 'https://cdn.josephmatthos.com.br') + '/assets/img';
 
 async function main() {
   console.log('🖼️  Populando capas dos álbuns...\n');
@@ -55,7 +55,7 @@ async function main() {
       continue;
     }
 
-    const coverUrl = B2_BASE + '/' + coverFile;
+    const coverUrl = CDN_BASE + '/' + coverFile;
 
     if (album.coverUrl === coverUrl) {
       skipped++;

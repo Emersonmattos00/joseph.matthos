@@ -98,7 +98,7 @@ async function main() {
         slug: albumData.slug,
         artistId: artist.id,
         releaseDate: albumData.releaseDate,
-        coverUrl: `https://${process.env.B2_BUCKET_NAME}.${process.env.B2_REGION}.backblazeb2.com/${albumData.coverKey}`,
+        coverUrl: `${process.env.STORAGE_PUBLIC_BASE_URL || 'https://cdn.josephmatthos.com.br'}/${albumData.coverKey}`,
       }).returning();
       console.log(`   ✅ Álbum criado: ${album.id}`);
     } else {

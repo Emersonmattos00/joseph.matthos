@@ -2,16 +2,16 @@ require('dotenv').config({ path: '.env.local' });
 const { neon } = require('@neondatabase/serverless');
 const { S3Client, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 
-const B2_REGION = process.env.B2_MEDIA_REGION || 'us-east-005';
-const B2_BUCKET = process.env.B2_MEDIA_BUCKET || 'josephmatthos';
+const R2_BUCKET = process.env.R2_PUBLIC_BUCKET || 'josephmatthos';
+const R2_S3_ENDPOINT = process.env.R2_S3_ENDPOINT || 'https://' + (process.env.R2_ACCOUNT_ID || 'SEU_ACCOUNT_ID') + '.r2.cloudflarestorage.com';
 
 const client = new S3Client({
-  region: B2_REGION,
-  endpoint: process.env.B2_MEDIA_ENDPOINT || `https://s3.${B2_REGION}.backblazeb2.com`,
+  region: 'auto',
+  endpoint: R2_S3_ENDPOINT,
   forcePathStyle: true,
   credentials: {
-    accessKeyId: process.env.B2_KEY_ID,
-    secretAccessKey: process.env.B2_APPLICATION_KEY
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
   }
 });
 
@@ -19,7 +19,7 @@ async function listAll(prefix) {
   const out = [];
   let token;
   do {
-    const res = await client.send(new ListObjectsV2Command({ Bucket: B2_BUCKET, Prefix: prefix, ContinuationToken: token }));
+    const res = await client.send(new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: prefix, ContinuationToken: token }));
     (res.Contents || []).forEach(o => out.push(o.Key));
     token = res.IsTruncated ? res.NextContinuationToken : undefined;
   } while (token);
@@ -37,7 +37,7 @@ function normalize(str) {
 async function main() {
   const sql = neon(process.env.DATABASE_URL);
   
-  console.log('🖼️ Buscando imagens no Backblaze...');
+  console.log('🖼️ Buscando imagens no Cloudflare R2...');
   // As imagens estão na pasta 'assets/img/' conforme visto nas suas fotos
   const images = await listAll('assets/img/');
   

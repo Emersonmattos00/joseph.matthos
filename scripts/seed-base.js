@@ -13,7 +13,7 @@ const ARTIST = {
   name: 'Joseph Matthos',
   slug: 'joseph-matthos',
   bio: 'HIP HOP POÉTICO • REAL • INSPIRADOR',
-  imageUrl: 'https://joseph-matthos-audio.us-west-004.backblazeb2.com/images/josephmatthos.webp',
+  imageUrl: (process.env.STORAGE_PUBLIC_BASE_URL || 'https://cdn.josephmatthos.com.br') + '/images/josephmatthos.webp',
 };
 
 const ALBUMS_DATA = [
@@ -86,7 +86,7 @@ async function main() {
       slug: a.slug,
       artistId: artist.id,
       releaseDate: a.releaseDate,
-      coverUrl: `https://joseph-matthos-audio.us-west-004.backblazeb2.com/images/${a.cover}`,
+      coverUrl: `${process.env.STORAGE_PUBLIC_BASE_URL || 'https://cdn.josephmatthos.com.br'}/images/${a.cover}`,
       sortOrder: created,
     });
 
