@@ -5,16 +5,15 @@
    ------------------------------------------------------------
    DB-01 (04/12/2026 — "ainda não mostra os álbuns"):
    Permitir diagnosticar a causa do "Catálogo temporariamente
-   indisponível" direto pelo navegador (https://<domínio>/api/health),
-   sem precisar dos Runtime Logs da Vercel.
+   indisponível" direto pelo navegador (https://<domínio>/api/health).
 
    Responde SEMPRE JSON e NUNCA expõe a DATABASE_URL (nem trecho):
      - configured: a DATABASE_URL existe e é válida no ambiente?
      - reachable : o banco responde a "SELECT 1" (com timeout)?
      - hint      : ação sugerida quando algo está errado.
 
-   Endpoints/headers: sem cache (o vercel.json já força no-store
-   para /api/*). Só GET.
+   O servidor Express já força no-store para /api/* via cabeçalho
+   no handler; só GET.
    ============================================================ */
 
 const { sendJson } = require('./_lib');
@@ -45,8 +44,8 @@ const __apiHandler = async (req, res) => {
   if (!DB_CONFIGURED) {
     error = 'DATABASE_URL_NOT_CONFIGURED';
     hint = 'A variável DATABASE_URL não está definida (ou é inválida) neste ambiente. '
-      + 'Na Vercel: Settings → Environment Variables → adicione DATABASE_URL para '
-      + 'Production/Preview/Development e faça redeploy.';
+      + 'No Render: Dashboard → Environment → adicione DATABASE_URL (Environment: Production) '
+      + 'e faça redeploy; localmente, preencha .env.local.';
   } else if (!reachable) {
     error = 'DATABASE_UNREACHABLE';
     hint = 'A DATABASE_URL existe, mas o banco não respondeu a SELECT 1. '
