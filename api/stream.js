@@ -42,7 +42,6 @@
 const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
 const { db } = require('./_db');
 const { tracks, rentals, subscriptions } = require('../src/schema.js');
-const { getAuthUser, clientIp, ALLOWED_ORIGINS } = require('./_lib');
 const { getAuthUser, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
 const {

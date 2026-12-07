@@ -765,7 +765,6 @@ const __apiHandler = async (req, res) => {
         ok: true,
         // CAT-05: carimbo de build — ao abrir /api/public no navegador é
         // possível confirmar qual versão do backend está no ar.
-        build: '2026-12-06.1',
         // 07/12/2026: novo carimbo (FIX login 503 + health v2 — ver health.js).
         build: '2026-12-07.1',
         // RADIO-01 (06/12/2026 — "rádio lista 336 × discografia tem 388"):
@@ -814,7 +813,6 @@ const __apiHandler = async (req, res) => {
       ok: false,
       error: 'CATALOG_UNAVAILABLE',
       detail: detail.slice(0, 600),
-      build: '2026-12-06.1'
       build: '2026-12-07.1'
     });
   }
