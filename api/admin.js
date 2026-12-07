@@ -24,7 +24,8 @@ const crypto = require('crypto');
 const {
   sendJson, methodNotAllowed, parseBody, parseCookies, clientIp,
   checkAndIncrement, resetBucket, audit, VALID_PLANS, normalizePlanCode,
-  signHmac, verifyHmac, verifyScrypt, generateScryptHash, timingSafeEq, checkOrigin, IS_PROD
+  signHmac, verifyHmac, verifyScrypt, generateScryptHash, timingSafeEq, checkOrigin, IS_PROD,
+  isDbNotConfiguredError
 } = require('./_lib');
 
 const { db, eq, and, asc, desc, gte, drizzleSql, inArray, isNull } = require('./_db');
@@ -160,53 +161,65 @@ async function handler(req, res) {
   if (!session) return sendJson(res, 401, { ok: false, error: 'Não autorizado.' });
 
   try {
+    // FIX 07/12/2026: `await` em TODOS os handlers — antes era
+    // `return handleX(...)`, e a rejeição de uma promise async ESCAPA do
+    // try/catch (try/catch não captura rejection de promise retornada sem
+    // await). Resultado: qualquer erro de DB virava 500 pelo runtime-guard,
+    // inclusive DATABASE_NOT_CONFIGURED — mascarando configuração ausente
+    // como "bug". Com await, o catch abaixo realmente decide 503 × 500.
     switch (action) {
-      case 'storage-config': if (method === 'GET') return handleStorageConfig(req, res, session); break;
+      case 'storage-config': if (method === 'GET') return await handleStorageConfig(req, res, session); break;
       case 'session':
-        if (method === 'GET') return handleSession(req, res, session);
+        if (method === 'GET') return await handleSession(req, res, session);
         return methodNotAllowed(res, 'GET');
-      case 'logout': if (method === 'POST') return handleLogout(req, res, session); break;
+      case 'logout': if (method === 'POST') return await handleLogout(req, res, session); break;
       case 'content':
-        if (method === 'GET') return handleGetContent(req, res);
-        if (method === 'PUT') return handlePutContent(req, res, session);
+        if (method === 'GET') return await handleGetContent(req, res);
+        if (method === 'PUT') return await handlePutContent(req, res, session);
         break;
-      case 'upload': if (method === 'POST') return handleUpload(req, res, session); break;
-      case 'upload-sign': if (method === 'POST') return handleUploadSign(req, res, session); break;
-      case 'upload-confirm': if (method === 'POST') return handleUploadConfirm(req, res, session); break;
-      case 'reconcile-uploads': if (method === 'POST') return handleReconcileUploads(req, res, session); break;
+      case 'upload': if (method === 'POST') return await handleUpload(req, res, session); break;
+      case 'upload-sign': if (method === 'POST') return await handleUploadSign(req, res, session); break;
+      case 'upload-confirm': if (method === 'POST') return await handleUploadConfirm(req, res, session); break;
+      case 'reconcile-uploads': if (method === 'POST') return await handleReconcileUploads(req, res, session); break;
       case 'users':
-        if (method === 'GET') return handleGetUsers(req, res);
-        if (method === 'PATCH') return handlePatchUser(req, res, session);
-        if (method === 'DELETE') return handleDeleteUser(req, res, session);
+        if (method === 'GET') return await handleGetUsers(req, res);
+        if (method === 'PATCH') return await handlePatchUser(req, res, session);
+        if (method === 'DELETE') return await handleDeleteUser(req, res, session);
         break;
-      case 'sales': if (method === 'GET') return handleGetSales(req, res); break;
-      case 'audit': if (method === 'GET') return handleGetAudit(req, res); break;
-      case 'gen-hash': if (method === 'POST') return handleGenHash(req, res, session); break;
+      case 'sales': if (method === 'GET') return await handleGetSales(req, res); break;
+      case 'audit': if (method === 'GET') return await handleGetAudit(req, res); break;
+      case 'gen-hash': if (method === 'POST') return await handleGenHash(req, res, session); break;
       case 'albums':
-        if (method === 'GET') return handleListAlbums(req, res);
-        if (method === 'POST') return handleCreateAlbum(req, res, session);
+        if (method === 'GET') return await handleListAlbums(req, res);
+        if (method === 'POST') return await handleCreateAlbum(req, res, session);
         break;
       case 'album':
-        if (method === 'GET') return handleGetAlbum(req, res);
-        if (method === 'PATCH') return handleUpdateAlbum(req, res, session);
-        if (method === 'DELETE') return handleDeleteAlbum(req, res, session);
+        if (method === 'GET') return await handleGetAlbum(req, res);
+        if (method === 'PATCH') return await handleUpdateAlbum(req, res, session);
+        if (method === 'DELETE') return await handleDeleteAlbum(req, res, session);
         break;
       case 'tracks':
-        if (method === 'GET') return handleListTracks(req, res);
-        if (method === 'POST') return handleCreateTrack(req, res, session);
+        if (method === 'GET') return await handleListTracks(req, res);
+        if (method === 'POST') return await handleCreateTrack(req, res, session);
         break;
       case 'track':
-        if (method === 'PATCH') return handleUpdateTrack(req, res, session);
-        if (method === 'DELETE') return handleDeleteTrack(req, res, session);
+        if (method === 'PATCH') return await handleUpdateTrack(req, res, session);
+        if (method === 'DELETE') return await handleDeleteTrack(req, res, session);
         break;
-      case 'track-order': if (method === 'PATCH') return handleReorderTracks(req, res, session); break;
-      case 'download-url': if (method === 'GET') return handleDownloadUrl(req, res, session); break;
-      case 'download-album': if (method === 'GET') return handleDownloadAlbum(req, res, session); break;
-      case 'update-lyrics': if (method === 'PATCH') return handleUpdateLyrics(req, res, session); break;
+      case 'track-order': if (method === 'PATCH') return await handleReorderTracks(req, res, session); break;
+      case 'download-url': if (method === 'GET') return await handleDownloadUrl(req, res, session); break;
+      case 'download-album': if (method === 'GET') return await handleDownloadAlbum(req, res, session); break;
+      case 'update-lyrics': if (method === 'PATCH') return await handleUpdateLyrics(req, res, session); break;
       default: return sendJson(res, 400, { ok: false, error: 'Ação inválida.' });
     }
   } catch (err) {
     console.error('[admin] erro não tratado:', err);
+    // FIX 07/12/2026 ("não acessa os dados" / "não entra no painel"):
+    // DATABASE_NOT_CONFIGURED = env ausente, não bug de código. Sem isso o
+    // painel respondia 500 genérico e ninguém sabia que era configuração.
+    if (isDbNotConfiguredError(err)) {
+      return sendJson(res, 503, { ok: false, error: 'Serviço temporariamente indisponível (banco de dados não configurado).' });
+    }
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 
