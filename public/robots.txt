@@ -1,0 +1,10 @@
+# Joseph Matthos — josephmatthos.com.br
+# Bloqueia rastreamento de APIs e do painel administrativo (?admin).
+# CSS/JS ficam liberados: o Googlebot precisa renderizar a página.
+
+User-agent: *
+Disallow: /api/
+Disallow: /*?admin
+Disallow: /offline.html
+
+Sitemap: https://josephmatthos.com.br/sitemap.xml
