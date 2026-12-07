@@ -37,12 +37,27 @@
        redirect reflete a decisão de autorização (prévia pública vs.
        URL assinada premium) e não deve ser reutilizado pelo
        navegador após logout, downgrade ou expiração de aluguel.
+
+   Corrige (PREV-01 — 08/12/2026, "rádio toca prévia para premium"):
+   S8  O portão da rádio (fetchRadioPlan) e o /me decidem premium
+       pela resolução canônica da plataforma (view effective_plan →
+       computePlanFromRows em _lib.js): assinatura ACTIVE com
+       current_period_end > agora OU aluguel ACTIVE — o
+       current_period_start NÃO participa e qualquer aluguel ativo
+       já dá plano premium. Este endpoint re-implementava uma regra
+       mais estrita (exigia também current_period_start <= agora e
+       só aceitava aluguel da faixa/álbum exato) — quem passava no
+       portão do rádio recebia prévia na fila inteira. Agora o
+       nível completo usa a MESMA fonte (getPlanForUserDetailed);
+       o teste de aluguel faixa/álbum permanece como caminho extra
+       quando a resolução de plano degradar (fail-closed). Admin
+       (role ADMIN, operador do produto) recebe completo para QA.
    ============================================================ */
 
 const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
 const { db } = require('./_db');
-const { tracks, rentals, subscriptions } = require('../src/schema.js');
-const { getAuthUser, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
+const { tracks, rentals } = require('../src/schema.js');
+const { getAuthUser, getPlanForUserDetailed, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
 const {
   getPublicBaseUrl, getFullDeliveryUrl, publicBaseUrlEnvValue
@@ -154,23 +169,35 @@ const __apiHandler = async (req, res) => {
 
   /* 5. Autorização decidida no servidor (S3).
      Pedidos explícitos ?type=full|download exigem acesso;
-     sem type, serve o melhor nível autorizado (comportamento antigo). */
+     sem type, serve o melhor nível autorizado (comportamento antigo).
+
+     S8 (PREV-01): plano premium resolvido pela MESMA fonte do /me
+     e do portão da rádio (getPlanForUserDetailed — view
+     effective_plan com fallback computePlanFromRows). O teste
+     estrito de subscription (current_period_start <= agora) e o
+     filtro de aluguel por faixa/álbum ficam como caminho EXTRA
+     quando a resolução de plano degradar ou não liberar. */
   const explicitFull = ['full', 'download'].includes(String(req.query?.type || '').trim());
 
   let accessLevel = 'preview';
   try {
     const user = await getAuthUser(req).catch(() => null);
     if (user) {
-      const [sub] = await db.select({ id: subscriptions.id })
-        .from(subscriptions)
-        .where(and(
-          eq(subscriptions.userId, user.id),
-          eq(subscriptions.status, 'ACTIVE'),
-          lte(subscriptions.currentPeriodStart, new Date().toISOString()),
-          gt(subscriptions.currentPeriodEnd, new Date().toISOString())
-        )).limit(1);
+      if (user.role === 'ADMIN') {
+        // Operador do produto: QA do catálogo sempre em áudio completo.
+        accessLevel = 'full';
+      } else {
+        // Plano efetivo canônico — mesma fonte do /me e do portão da rádio.
+        // Degradação (DB/Redis fora) devolve plan 'free' → cai no teste
+        // de aluguel abaixo (fail-closed, sem liberar o catálogo).
+        const planInfo = await getPlanForUserDetailed(user.id).catch(() => null);
+        if (planInfo && planInfo.degraded === false &&
+            (planInfo.plan === 'premium' || planInfo.plan === 'anual')) {
+          accessLevel = 'full';
+        }
+      }
 
-      if (!sub) {
+      if (accessLevel !== 'full') {
         // Aluguel da faixa exata OU do álbum inteiro ao qual ela pertence
         // (produtos de álbum criam rentals com trackId NULL — sem isto o
         // aluguel de álbum pago nunca liberava o áudio completo).
@@ -190,8 +217,6 @@ const __apiHandler = async (req, res) => {
           .from(rentals)
           .where(and(...rentalConds)).limit(1);
         if (rental) accessLevel = 'full';
-      } else {
-        accessLevel = 'full';
       }
     }
   } catch (authErr) {
