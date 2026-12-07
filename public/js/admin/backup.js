@@ -1,11 +1,12 @@
 /* ============================================================
    public/js/admin/backup.js — Informações da aba "Backup"
    ------------------------------------------------------------
-   ARQUITETURA OFICIAL:
+   ARQUITETURA OFICIAL (decisão do titular, 06/12/2026):
      - Neon PostgreSQL: dados relacionais e conteúdo do site
      - Upstash Redis: cache/rate limit (não é fonte primária)
-     - Cloudflare R2: áudios, prévias e imagens
-     - Vercel: frontend, funções e variáveis de ambiente
+     - Cloudflare R2: áudios, prévias e imagens (S3-compatível)
+     - Cloudflare: CDN/domínio público na frente do bucket R2
+     - Render: hospedagem do backend e variáveis de ambiente
 
    ESCOPO DO backup JSON desta aba:
      Inclui somente o documento editorial `site_content`:
@@ -16,7 +17,7 @@
      - tabelas relacionais de catálogo, usuários e transações;
      - objetos armazenados no Cloudflare R2;
      - dados temporários/cache do Upstash Redis;
-     - variáveis secretas ou configurações de deploy da Vercel.
+     - variáveis secretas ou configurações de deploy do Render.
 
    IMPORTANTE:
      Este módulo apenas apresenta o escopo e os destinos de gestão.
@@ -42,9 +43,9 @@ const EXCLUDED = [
   { label: 'Usuários e autenticação', note: 'tabela `users`, tokens e registros de auditoria', how: 'Backup PostgreSQL no Neon' },
   { label: 'Pedidos e pagamentos', note: 'tabelas `orders`, `order_items` e `payments_events`', how: 'Backup PostgreSQL no Neon' },
   { label: 'Assinaturas e aluguéis', note: 'tabelas `subscriptions`, `rentals` e produtos relacionados', how: 'Backup PostgreSQL no Neon' },
-  { label: 'Arquivos de mídia', note: 'áudios completos, prévias, capas e imagens', how: 'Backup/replicação de objetos no Cloudflare R2' },
+  { label: 'Arquivos de mídia', note: 'áudios completos, prévias, capas e imagens', how: 'Backup/replicação de objetos no Cloudflare R2 (entrega via Cloudflare)' },
   { label: 'Cache e rate limit', note: 'chaves temporárias e contadores; Redis não deve ser a fonte oficial dos dados', how: 'Backups do Upstash, se houver estado operacional que precise ser preservado' },
-  { label: 'Variáveis e deploy', note: 'segredos, tokens, configurações e domínios', how: 'Configurações do projeto na Vercel; guardar segredos em cofre seguro' }
+  { label: 'Variáveis e deploy', note: 'segredos, tokens, configurações e domínios', how: 'Configurações do serviço no Render; guardar segredos em cofre seguro' }
 ];
 
 const DASHBOARDS = [
@@ -55,7 +56,7 @@ const DASHBOARDS = [
   },
   {
     title: 'Cloudflare R2',
-    description: 'Buckets, objetos, credenciais e armazenamento de mídia',
+    description: 'Buckets, API tokens, ciclo de vida e armazenamento de mídia',
     url: 'https://dash.cloudflare.com/'
   },
   {
@@ -64,9 +65,9 @@ const DASHBOARDS = [
     url: 'https://console.upstash.com/redis'
   },
   {
-    title: 'Vercel',
-    description: 'Deployments, domínios, logs e variáveis de ambiente',
-    url: 'https://vercel.com/dashboard'
+    title: 'Render',
+    description: 'Deploys, health checks, logs e variáveis de ambiente',
+    url: 'https://dashboard.render.com/'
   }
 ];
 
