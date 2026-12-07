@@ -465,8 +465,7 @@ async function getAlbumsPublic() {
 
 async function getTracksPublic(albumIds) {
   if (!Array.isArray(albumIds) || albumIds.length === 0) return [];
-  const rows = await db.select({ ...trackFields(), streamKey: schema.tracks.streamKey })
-    .from(schema.tracks)
+  return db.select(trackFields()).from(schema.tracks)
     .where(and(
       inArray(schema.tracks.albumId, albumIds),
       eq(schema.tracks.status, 'PUBLISHED')
@@ -477,10 +476,6 @@ async function getTracksPublic(albumIds) {
       asc(schema.tracks.createdAt),
       asc(schema.tracks.id)
     );
-  // RAD-01 (06/12/2026 — "rádio só com áudio completo"): expõe APENAS o
-  // booleano — a chave interna do R2 nunca sai da API. O player usa este
-  // flag para não colocar na fila da rádio faixas que só têm prévia.
-  return rows.map(({ streamKey, ...t }) => ({ ...t, hasFullAudio: Boolean(streamKey) }));
 }
 
 /* ─── Handler ────────────────────────────────────────────── */
@@ -522,57 +517,6 @@ const __apiHandler = async (req, res) => {
   const albumId = req.query?.album;
 
   if (trackId && albumId) return sendJson(res, 400, { ok: false, error: 'INVALID_QUERY' });
-
-  // RAD-01 v3 (06/12/2026 — deploy parcial em produção): fila da rádio
-  // montada NO SERVIDOR — só faixas PUBLISHED com áudio completo
-  // (stream_key no R2). É a fonte de verdade do player (aba rádio) e
-  // resolve de vez o caso "front novo + API velha": sem este ramo o
-  // catálogo antigo não projeta hasFullAudio e a rádio morre com fila
-  // vazia. Também evita baixar o catálogo inteiro (~700KB em produção)
-  // para embaralhar ~10KB de fila. A chave interna do R2 NUNCA sai aqui.
-  // RAD-02 (auditoria completíssima 06/12/2026 — consistência com o
-  // catálogo): a fila respeita o MESMO portão do /api/public — faixa
-  // publicada DENTRO de álbum publicado (faixa de álbum oculto ou órfã,
-  // album_id NULL, não entra). E a capa só sai de álbum publicado.
-  if (req.query?.radio === '1') {
-    try {
-      const { isNotNull } = require('drizzle-orm');
-      const publishedAlbums = await db.select({ id: schema.albums.id, coverUrl: schema.albums.coverUrl })
-        .from(schema.albums)
-        .where(eq(schema.albums.published, true));
-      const publishedIds = publishedAlbums.map((a) => a.id).filter(Boolean);
-      let rows = [];
-      if (publishedIds.length) {
-        rows = await db.select({
-          id: schema.tracks.id,
-          albumId: schema.tracks.albumId,
-          title: schema.tracks.title,
-          trackNumber: schema.tracks.trackNumber
-        }).from(schema.tracks)
-          .where(and(
-            eq(schema.tracks.status, 'PUBLISHED'),
-            isNotNull(schema.tracks.streamKey),
-            inArray(schema.tracks.albumId, publishedIds)
-          ))
-          .orderBy(asc(schema.tracks.albumId), asc(schema.tracks.trackNumber), asc(schema.tracks.id))
-          .limit(3000);
-      }
-      const covers = {};
-      for (const al of publishedAlbums) {
-        if (al?.id) covers[al.id] = al.coverUrl || '';
-      }
-      return sendJson(res, 200, {
-        ok: true,
-        build: '2026-12-06.2',
-        radioTracks: rows,
-        covers,
-        total: rows.length
-      });
-    } catch (err) {
-      console.error('[public] radio=1 falhou:', describeError(err));
-      return sendJson(res, 503, { ok: false, error: 'RADIO_QUEUE_UNAVAILABLE' });
-    }
-  }
 
   try {
     if (trackId) {
@@ -821,12 +765,16 @@ const __apiHandler = async (req, res) => {
         ok: true,
         // CAT-05: carimbo de build — ao abrir /api/public no navegador é
         // possível confirmar qual versão do backend está no ar.
-        build: '2026-12-06.2',
+        build: '2026-12-06.1',
+        // 07/12/2026: novo carimbo (FIX login 503 + health v2 — ver health.js).
+        build: '2026-12-07.1',
         // RADIO-01 (06/12/2026 — "rádio lista 336 × discografia tem 388"):
-        // contagens no próprio payload — abrir /api/public mostra na hora
-        // quantos álbuns/faixas o site está recebendo. Diferença contra o
-        // total real do banco = conteúdo fora dos portões (rascunho, álbum
-        // oculto, órfã) — relatório completo em diagnostico-radio.js.
+        // contagens no próprio payload — abrir /api/public passa a mostrar
+        // na hora quantos álbuns/faixas o site está recebendo. Qualquer
+        // diferença contra o total real (ex.: 388 no banco) fica visível
+        // sem precisar de acesso ao banco: faltou faixa → há conteúdo com
+        // status DRAFT, álbum oculto (published=false) ou faixa órfã
+        // (album_id NULL) — o relatório completo é do diagnostico-radio.js.
         counts: {
           albums: albumsWithTracks.length,
           tracks: tracks.length
@@ -866,7 +814,8 @@ const __apiHandler = async (req, res) => {
       ok: false,
       error: 'CATALOG_UNAVAILABLE',
       detail: detail.slice(0, 600),
-      build: '2026-12-06.2'
+      build: '2026-12-06.1'
+      build: '2026-12-07.1'
     });
   }
 };
@@ -874,5 +823,3 @@ const __apiHandler = async (req, res) => {
 // RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
 // serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
 module.exports = async (req, res) => runWithGuard('public', req, res, () => __apiHandler(req, res));
-// Chamado por api/admin.js após mutações do painel (cache de 45s do catálogo).
-module.exports.__clearCatalogCache = () => { catalogCache.data = null; catalogCache.expiresAt = 0; };
