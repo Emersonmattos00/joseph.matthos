@@ -577,7 +577,7 @@ describe('isProductionMode', () => {
   });
 
   it('domínio real É produção', () => {
-    withHost('josephmatthos.vercel.app');
+    withHost('josephmatthos.com.br');
     expect(isProductionMode()).toBe(true);
   });
 });
