@@ -749,199 +749,322 @@ body.player-page [role="slider"]:focus-visible {
   background: var(--gold-soft);
 }
 
-/* ─── 11. MINI-PLAYER ─── */
-.mini-player {
+/* ─── 11. MINI-PLAYER (PMP-01 — mesma pílula do painel administrativo) ───
+   Classes amp-* espelham public/css/admin.css (miniplayer do painel).
+   A pílula é uma VISTA do motor do player (js/miniplayer.js) — visibilidade
+   controlada pelo player.js via style.display.
+   Z-index 850: acima do conteúdo, abaixo dos modais de checkout (900) e do
+   menu de opções das listas (10000). */
+.amp-root {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: calc(72px + var(--safe-bottom));
-  background: var(--bg-panel);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 1.5rem;
-  border-top: 1px solid var(--border-soft);
-  z-index: 9999;
-  box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.3);
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: min(780px, calc(100vw - 24px));
+  border-radius: 16px;
+  background: rgba(20, 20, 22, 0.94);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  z-index: 850;
+  color: #e5e5e5;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: visible;
 }
-
-/* Lado Esquerdo: Capa e Info */
-.mini-left {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-}
-
-.mini-cover {
-  width: 48px;
-  height: 48px;
-  border-radius: 6px;
-  background: #333;
-  background-size: cover;
-  background-position: center;
-  margin-right: 12px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
-}
-
-.mini-info {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.mini-title {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.9rem;
-  color: #fff;
-  line-height: 1.2;
-}
-
-.mini-artist {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 2px;
-}
-
-/* Lado Central: Controles + Anel */
-.mini-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.mini-controls {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-}
-
-.mini-controls button {
-  background: none;
-  border: none;
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* Botões estilo Spotify: cinza → branco no hover; ativo verde + ponto */
+.amp-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #b3b3b3;
   padding: 0;
-  transition: transform 0.2s, opacity 0.2s;
-}
-
-.mini-controls button:hover {
-  transform: scale(1.1);
-  opacity: 0.8;
-}
-
-/* Anel de Progresso do Mini-Player */
-.mini-progress-ring-container {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  display: flex;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 0 0.5rem;
-}
-
-.mini-progress-ring {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform: rotate(-90deg);
-  pointer-events: none;
-}
-
-.mini-progress-ring-circle {
-  stroke-dasharray: 138.23; /* 2 * PI * 22 */
-  stroke-dashoffset: 138.23;
-  transition: stroke-dashoffset 0.2s linear;
-  stroke-linecap: round;
-}
-
-#miniPlayBtn {
+  transition: color 0.15s ease, transform 0.15s ease;
+  flex: 0 0 auto;
   position: relative;
-  z-index: 2;
+}
+.amp-btn:hover { color: #fff; }
+.amp-btn:focus-visible { outline: 2px solid #1ed760; outline-offset: 2px; }
+.amp-btn svg { display: block; }
+.amp-btn.is-on { color: #1ed760; }
+.amp-btn.is-on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #1ed760;
+  transform: translateX(-50%);
+}
+.amp-btn--play {
   width: 36px;
   height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-panel);
   border-radius: 50%;
-  color: var(--gold);
-  transition: transform 0.2s;
-  padding: 0;
+  background: #fff;
+  color: #0b0a0c;
 }
-
-#miniPlayBtn:hover {
-  transform: scale(1.1);
+.amp-btn--play:hover {
+  color: #000;
+  transform: scale(1.06);
 }
+.amp-btn--play svg { width: 18px; height: 18px; }
+.amp-btn--play:active { transform: scale(0.98); }
 
-/* Lado Direito: Ações Extra */
-.mini-right {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.8rem;
-  flex: 1;
-}
-
-.mini-action {
-  background: none;
-  border: none;
-  color: var(--text-dim);
+/* Barra de progresso estilo Spotify: branca, verde no hover, thumb */
+.amp-progress {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 16px 16px 0 0;
   cursor: pointer;
+  touch-action: none;
+}
+.amp-progress__fill {
+  width: 0%;
+  height: 100%;
+  background: #fff;
+  border-radius: inherit;
+  position: relative;
+}
+.amp-progress__thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+  pointer-events: none;
+}
+.amp-progress:hover .amp-progress__fill { background: #1ed760; }
+.amp-progress:hover .amp-progress__thumb { opacity: 1; background: #1ed760; }
+.amp-progress:hover { height: 6px; }
+
+.amp-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 12px;
+}
+/* Capa + título/álbum: clique abre a aba player (equivalente do antigo
+   botão "expandir" do mini antigo) */
+.amp-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  border-radius: 8px;
+}
+.amp-info:hover .amp-title { color: #fff; }
+.amp-info:focus-visible { outline: 2px solid #1ed760; outline-offset: 4px; }
+.amp-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: #2a2a2c;
+  color: #8a8a8f;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0.4rem;
-  border-radius: 50%;
-  transition: color 0.2s, background 0.2s;
+  font-size: 18px;
+  flex: 0 0 auto;
 }
-
-.mini-action:hover {
+.amp-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.amp-meta {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.amp-title {
+  font-size: 14px;
+  font-weight: 600;
   color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.mini-action.active {
-  color: var(--green);
+.amp-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: #a7a7a7;
+  white-space: nowrap;
+  overflow: hidden;
 }
-
-/* Responsividade do Mini-Player */
-@media (max-width: 600px) {
-  .mini-right {
-    gap: 0.4rem;
-  }
-  .mini-action {
-    padding: 0.2rem;
-  }
-  .mini-center {
-    margin: 0 0.5rem;
-  }
-  .mini-controls {
-    gap: 0.5rem;
-  }
-  .mini-player {
-    padding: 0 1rem;
-  }
-  #miniShareBtn {
-    display: none;
-  }
+/* Badge PRÉVIA/COMPLETO — informativo (o servidor decide o áudio), sem clique */
+.amp-badge {
+  border: 1px solid #d8b45a;
+  background: transparent;
+  color: #d8b45a;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: default;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
+.amp-badge.is-full { background: #d8b45a; color: #17130a; }
+.amp-badge[hidden] { display: none; }
+.amp-time {
+  font-size: 12px;
+  color: #a7a7a7;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.amp-vol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.amp-vol__range {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 90px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, #fff var(--amp-vol, 80%), rgba(255, 255, 255, 0.25) var(--amp-vol, 80%));
+  cursor: pointer;
+}
+.amp-vol__range:hover {
+  background: linear-gradient(to right, #1ed760 var(--amp-vol, 80%), rgba(255, 255, 255, 0.25) var(--amp-vol, 80%));
+}
+.amp-vol__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: transparent;
+  border: 0;
+}
+.amp-vol__range:hover::-webkit-slider-thumb { background: #1ed760; }
+.amp-vol__range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: transparent;
+  border: 0;
+}
+.amp-vol__range:hover::-moz-range-thumb { background: #1ed760; }
+.amp-vol__range:disabled { opacity: 0.4; }
 
+/* Fila expansível */
+.amp-queue {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: min(340px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow: auto;
+  background: rgba(20, 20, 22, 0.96);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  padding: 10px;
+}
+.amp-queue__head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #a7a7a7;
+  padding: 4px 8px 8px;
+}
+.amp-queue__row {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+.amp-queue__row:hover { background: rgba(255, 255, 255, 0.08); }
+.amp-queue__row.is-current { background: rgba(30, 215, 96, 0.12); }
+.amp-queue__row.is-current .amp-queue__num { color: #1ed760; }
+.amp-queue__num {
+  width: 24px;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #a7a7a7;
+  font-variant-numeric: tabular-nums;
+}
+.amp-queue__title {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  color: #f0f0f2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.amp-queue__sub {
+  font-size: 11px;
+  color: #a7a7a7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.amp-btn--icon { font-size: 15px; }
+.amp-queue__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 0.5rem;
+}
+.amp-queue__list:empty { display: none; }
+
+@media (max-width: 640px) {
+  .amp-root { width: calc(100vw - 16px); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .amp-main { gap: 6px; padding: 12px 10px 10px; }
+  .amp-time, .amp-vol__range, .amp-btn--opt { display: none; }
+  .amp-cover { width: 40px; height: 40px; }
+  .amp-queue { width: calc(100vw - 24px); right: 50%; transform: translateX(50%); }
+  .amp-btn { width: 30px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amp-btn, .amp-progress__thumb { transition: none; }
+}
 /* ─── 12. ESTADO DE BUFFERING ─── */
 .music-player--fullscreen.is-buffering::after {
   content: '';
@@ -1221,13 +1344,6 @@ body.player-page [role="slider"]:focus-visible {
     max-width: min(480px, 62dvh);
     max-height: 62dvh;
   }
-  .mini-player {
-    height: calc(72px + var(--safe-bottom));
-  }
-  .mini-cover {
-    width: 48px;
-    height: 48px;
-  }
   .albums-list {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
@@ -1485,47 +1601,6 @@ body.player-page [role="slider"]:focus-visible {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-/* ─── 15. MINI-PLAYER RETRÁTIL ─── */
-.mini-player {
-  transition: transform 0.28s ease;
-  will-change: transform;
-}
-/* Alça na borda superior: clicável com a barra aberta e, quando
-   recolhida, é o único trecho que permanece visível. */
-.mini-collapse-btn {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 56px;
-  height: 14px;
-  border: 1px solid var(--border-soft);
-  border-top: none;
-  border-radius: 0 0 10px 10px;
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text-dim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0 0 2px;
-  transition: background 0.15s, color 0.15s;
-  z-index: 2;
-}
-.mini-collapse-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
-.mini-collapse-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.mini-collapse-btn svg { transition: transform 0.28s ease; }
-.mini-player.is-collapsed {
-  transform: translateY(calc(100% - 14px));
-}
-.mini-player.is-collapsed .mini-collapse-btn {
-  background: rgba(255, 255, 255, 0.1);
-}
-.mini-player.is-collapsed .mini-collapse-btn svg { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) {
-  .mini-player, .mini-collapse-btn svg { transition: none; }
 }
 
 /* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ───
