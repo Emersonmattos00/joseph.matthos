@@ -35,9 +35,24 @@ import { apiFetch } from './api.js';
 import { toast } from './ui/toast.js';
 import { safeMediaUrl } from '../utils.js';
 
-// Mesmas constantes de domínio do editors/albums.js
-const R2_PUBLIC_BASE = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
-const ALLOWED_MEDIA_HOSTS = ['r2.dev', 'r2.cloudflarestorage.com', 'josephmatthos.com.br'];
+// Constantes de domínio dos editores. O fallback cobre o CDN legado;
+// a base efetiva é atualizada pelo endpoint storage-config (base pública
+// definida em STORAGE_PUBLIC_BASE_URL no servidor — ex.: Cloudflare na
+// frente do bucket R2). Override manual: window.JM_ADMIN_CDN_BASE.
+const CDN_PUBLIC_BASE_DEFAULT = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev';
+let CDN_PUBLIC_BASE = String(window.JM_ADMIN_CDN_BASE || '').replace(/\/+$/, '') || CDN_PUBLIC_BASE_DEFAULT;
+const ALLOWED_MEDIA_HOSTS = ['josephmatthos.com.br', 'r2.dev', 'r2.cloudflarestorage.com', 'workers.dev'];
+
+// AUDIT 06/12/2026: sincroniza a base pública com o backend (melhor esforço —
+// se falhar, o fallback acima continua valendo).
+(async () => {
+  try {
+    const cfg = await apiFetch('storage-config');
+    if (cfg && cfg.ok && /^https:\/\/[^/]+$/.test(String(cfg.publicBaseUrl || ''))) {
+      CDN_PUBLIC_BASE = String(cfg.publicBaseUrl).replace(/\/+$/, '');
+    }
+  } catch { /* painel funciona com o fallback */ }
+})();
 
 const LS_KEY = 'adminMiniPlayer';
 const MAX_CONSECUTIVE_ERRORS = 3;
@@ -190,7 +205,7 @@ export function resolvePreviewUrl(pathField) {
     } catch { /* cai no fallback */ }
     return '';
   }
-  return `${R2_PUBLIC_BASE}/${raw.replace(/^\/+/, '')}`;
+  return `${CDN_PUBLIC_BASE}/${raw.replace(/^\/+/, '')}`;
 }
 
 function pick(obj, ...keys) {
@@ -514,12 +529,9 @@ async function playCurrent() {
     MP.el.src = url;
     MP.el.volume = MP.muted ? 0 : MP.volume;
     MP.el.load();
-    // MS-02: metadata ANTES do play — a notificação do sistema nunca nasce
-    // com fallback de filename/<unknown> (ex.: "a-regua-de-quem / <unknown>"),
-    // mesmo se o autoplay demorar ou falhar.
-    updateMediaSession(track, version);
     await MP.el.play();
     MP.errors = 0;
+    updateMediaSession(track, version);
   } catch (err) {
     if (seq !== MP.seq) return;
     // Autoplay bloqueado ou decode: mostra estado pausado, sem avanço automático
@@ -597,9 +609,6 @@ function close() {
   if (MP.ui) MP.ui.root.hidden = true;
   paintQueue();
   dispatchState();
-  // MS-02: fecha a sessão de mídia no SO e restaura o título da aba.
-  try { if ('mediaSession' in navigator) navigator.mediaSession.metadata = null; } catch {}
-  document.title = 'Joseph Matthos';
 }
 
 function isActive() {
@@ -724,23 +733,15 @@ function paintQueue() {
 // MediaSession (controles do SO / fones)
 // ─────────────────────────────────────────────────────────────
 function updateMediaSession(track, version) {
-  if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  if (!('mediaSession' in navigator)) return;
   try {
     const artwork = safeMediaUrl(track.coverUrl);
-    const title = track.title || 'Faixa';
     navigator.mediaSession.metadata = new MediaMetadata({
-      title,
-      // MS-02 (06/12/2026): artista é o próprio artista (nunca o álbum) e o
-      // álbum é o nome real — "Painel · prévia" aparecia na notificação para
-      // todos os usuários. Capa em todos os tamanhos que o SO recorta.
-      artist: 'Joseph Matthos',
-      album: track.albumTitle || 'Joseph Matthos',
-      artwork: [96, 128, 192, 256, 384, 512]
-        .map((s) => ({ src: artwork, sizes: `${s}x${s}`, type: 'image/jpeg' }))
-        .filter((a) => !!a.src)
+      title: track.title,
+      artist: track.albumTitle || 'Joseph Matthos',
+      album: version === 'full' ? 'Painel · completo' : 'Painel · prévia',
+      artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : []
     });
-    // A notificação e a aba mostram "Faixa — Joseph Matthos" (não "Tocando").
-    document.title = `${title} — Joseph Matthos`;
   } catch { /* MediaSession indisponível: ignora */ }
   // MS-01b (05/12/2026 — "todos os botões na notificação"): mesmo conjunto do
   // player público — cada handler isolado para um ação não suportada não
