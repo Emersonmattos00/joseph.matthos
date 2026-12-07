@@ -1,4 +1,4 @@
-/ src/schema.js — RESTAURADO (v2, auditoria 29/11/2026, zip 4)
+// src/schema.js — RESTAURADO (v2, auditoria 29/11/2026, zip 4)
 // A versão enviada havia sido substituída pela saída de `drizzle-kit pull`
 // (ESM/TS): continha `email: unknown("email")` — helper inexistente para o
 // `citext` do banco — e quebrava TODA a pasta api/ ao carregar:
