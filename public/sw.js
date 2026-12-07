@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v33'; // BUMP (RADIO-01 06/12/2026): site.js + novo js/radio-queue.js — rádio passa a incluir faixas sem track_number (fila 336 → catálogo completo). Sem isto, visitantes continuariam com o coletor antigo que descartava faixas.
+const CACHE_VERSION = 'jm-v34'; // BUMP (AUDITORIA COMPLETÍSSIMA 06/12/2026): radio.js R-07 (fila só com áudio completo) + player.js MS-02/RAD-01 v3 (?radio=1) + player.html com SW + api/public com counts/hasFullAudio. Sem isto, visitantes ficam com o player/rádio antigos em cache.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -40,9 +40,13 @@ const CACHE_STATIC = [
   '/css/style.css',
 
   // JS — site público
+  // AUDIT-CONS 06/12/2026: site.js faz import estático de radio.js e
+  // radio-queue.js — offline sem eles = site quebrado. Entram no precache.
   '/js/utils.js',
   '/js/config.js',
   '/js/site.js',
+  '/js/radio.js',
+  '/js/radio-queue.js',
 
   // Imagens padrão (fallback de layout)
   '/assets/img/tema.webp',
