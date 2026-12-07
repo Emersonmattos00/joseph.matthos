@@ -7,7 +7,7 @@
 <meta name="description" content="Política de Privacidade da plataforma Joseph Matthos. Saiba como coletamos, usamos e protegemos seus dados conforme a LGPD.">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#0b0a0c">
-<link rel="canonical" href="https://josephmatthos.vercel.app/politica-privacidade">
+<link rel="canonical" href="https://josephmatthos.com.br/politica-privacidade">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A4%3C/text%3E%3C/svg%3E">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +17,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Política de Privacidade | Joseph Matthos">
 <meta property="og:description" content="Saiba como tratamos seus dados conforme a LGPD.">
-<meta property="og:url" content="https://josephmatthos.vercel.app/politica-privacidade">
+<meta property="og:url" content="https://josephmatthos.com.br/politica-privacidade">
 <meta property="og:locale" content="pt_BR">
 <meta name="twitter:card" content="summary">
 
@@ -324,7 +324,7 @@
       </p>
       <p class="update-date">
         Última atualização: <time datetime="2026-12-05">5 de dezembro de 2026</time>
-        · Versão 1.4
+        · Versão 1.5
       </p>
     </header>
 
@@ -354,7 +354,7 @@
         Esta Política de Privacidade descreve como <strong>Joseph Matthos</strong>
         ("nós", "nossa plataforma") coleta, utiliza, armazena e protege as
         informações pessoais dos usuários ("você", "titular") ao utilizar o site
-        <strong>josephmatthos.vercel.app</strong> e suas funcionalidades —
+        <strong>josephmatthos.com.br</strong> e suas funcionalidades —
         página inicial, player de música, assinaturas, aluguéis e páginas
         institucionais.
       </p>
@@ -386,7 +386,7 @@
 
       <h3>2.2 Dados coletados automaticamente</h3>
       <ul>
-        <li>Dados técnicos registrados pelo provedor de hospedagem (Vercel) e pelo serviço de banco de dados (Neon), como endereço IP, navegador e sistema operacional;</li>
+        <li>Dados técnicos registrados pelo provedor de hospedagem (Render) e pelo serviço de banco de dados (Neon), como endereço IP, navegador e sistema operacional;</li>
         <li><strong>Registros de segurança de autenticação:</strong> eventos de cadastro, login, renovação de sessão e logout, com resultado, hash do e-mail (não o e-mail em texto puro) e endereço IP — usados exclusivamente para prevenção a fraudes e auditoria;</li>
         <li><strong>Uso da plataforma:</strong> não realizamos rastreamento individual de navegação ou de reprodução. Contadores de uso, caso sejam ativados em versão futura, serão sempre <strong>agregados e anonimizados</strong> antes de qualquer armazenamento — sem associação à sua conta ou pessoa;</li>
         <li><strong>Registros técnicos de eventos de pagamento:</strong> cargas recebidas do Mercado Pago, usadas para conciliação e prevenção a erros de cobrança;</li>
@@ -420,10 +420,11 @@
           "seguir" e "curtir") ficam apenas no <code>localStorage</code> do seu
           navegador e não são enviadas aos nossos servidores. Os arquivos de
           áudio e imagens são armazenados no <strong>Cloudflare R2</strong>
-          (buckets público e privado); o áudio completo só é entregue por meio
-          de <strong>URLs assinadas de curta validade</strong>, após verificação
-          da sua permissão de acesso. Os metadados ficam em banco PostgreSQL
-          gerenciado (Neon).
+          (armazenamento S3-compatível, com buckets público e privado) e
+          distribuídos pela <strong>rede da Cloudflare</strong>; o áudio completo só é
+          entregue por meio de <strong>URLs assinadas de curta validade</strong>,
+          após verificação da sua permissão de acesso. Os metadados ficam em
+          banco PostgreSQL gerenciado (Neon).
         </p>
       </div>
     </section>
@@ -464,10 +465,10 @@
         Compartilhamentos só ocorrem nas seguintes hipóteses:
       </p>
       <ul>
-        <li><strong>Vercel (hospedagem e APIs):</strong> executa a plataforma e processa logs de acesso para operação do site;</li>
+        <li><strong>Render (hospedagem e APIs):</strong> executa a plataforma e processa logs de acesso para operação do site;</li>
         <li><strong>Neon (banco de dados PostgreSQL gerenciado):</strong> processa dados de conta, assinaturas, aluguéis e metadados;</li>
         <li><strong>Upstash (Redis gerenciado):</strong> armazena, por curto período, contadores de controle de taxa (rate limiting) construídos a partir de <em>hashes</em> de IP, e-mail ou identificador de conta, para proteger endpoints sensíveis (login, cadastro, pagamento) contra abuso; não armazena conteúdo pessoal nem histórico de navegação;</li>
-        <li><strong>Cloudflare e Backblaze (armazenamento e CDN):</strong> armazenam arquivos de áudio, prévias e imagens (Cloudflare R2, com Backblaze B2 como armazenamento de redundância) e os distribuem pela CDN, incluindo <code>cdn.josephmatthos.com.br</code>; também entrega ícones via cdnjs (Font Awesome);</li>
+        <li><strong>Cloudflare (armazenamento R2 e CDN):</strong> armazena arquivos de áudio, prévias e imagens no Cloudflare R2 (S3-compatível, buckets público e privado) e os distribui pela CDN da Cloudflare, incluindo <code>cdn.josephmatthos.com.br</code>; também entrega ícones via cdnjs (Font Awesome);</li>
         <li><strong>Mercado Pago (pagamentos):</strong> atua como controlador independente dos dados de pagamento. Ao criar uma cobrança, o seu e-mail de cadastro é compartilhado com o Mercado Pago como identificador do pagador; na confirmação, o retorno da cobrança é associado à sua assinatura ou aluguel. Recomendamos ler a <a href="https://www.mercadopago.com.br/privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade do Mercado Pago</a>;</li>
         <li><strong>Resend (e-mails transacionais):</strong> entrega as confirmações de aluguel e de ativação de assinatura; recebe o seu endereço de e-mail como destinatário da mensagem;</li>
         <li><strong>Google (AdSense e Fonts):</strong> exibição de anúncios e carregamento de fontes;</li>
@@ -484,10 +485,11 @@
         Unidos</strong>:
       </p>
       <ul>
-        <li><strong>Vercel</strong> — hospedagem e APIs;</li>
+        <li><strong>Render</strong> — hospedagem e APIs;</li>
         <li><strong>Neon</strong> — banco de dados PostgreSQL gerenciado;</li>
         <li><strong>Upstash</strong> — Redis gerenciado para controle de taxa (rate limiting) com identificadores pseudonimizados;</li>
-        <li><strong>Cloudflare</strong> — armazenamento de arquivos (R2) e CDN de mídia e ícones;</li>
+        <li><strong>Cloudflare R2</strong> — armazenamento de arquivos (buckets público e privado);</li>
+        <li><strong>Cloudflare</strong> — CDN de mídia, domínio público do bucket e ícones (cdnjs);</li>
         <li><strong>Resend</strong> — entrega de e-mails transacionais;</li>
         <li><strong>Google</strong> — AdSense e Fonts.</li>
       </ul>
@@ -511,7 +513,7 @@
       </p>
       <ul>
         <li>Senhas de usuários e credenciais administrativas são armazenadas e validadas com <code>scrypt</code>, salt único por senha e comparação em tempo constante — nunca em texto legível;</li>
-        <li>Arquivos de áudio, prévias e imagens ficam no <strong>Cloudflare R2</strong>, em buckets público e privado com prefixos isolados por tipo de conteúdo; o áudio completo só é entregue por <strong>URLs assinadas de curta validade</strong>, emitidas após verificação da permissão de acesso do usuário;</li>
+        <li>Arquivos de áudio, prévias e imagens ficam no <strong>Cloudflare R2</strong> (armazenamento S3-compatível), em buckets público e privado com prefixos isolados por tipo de conteúdo, distribuídos pela CDN da Cloudflare; o áudio completo só é entregue por <strong>URLs assinadas de curta validade</strong>, emitidas após verificação da permissão de acesso do usuário;</li>
         <li>Sessões por cookies HttpOnly com prefixos <code>__Host-</code>/<code>__Secure-</code> e tokens de renovação versionados — a troca de senha e o encerramento remoto de sessões invalidam sessões ativas;</li>
         <li>Controle de taxa (rate limiting) nos endpoints sensíveis e validação de origem nas chamadas administrativas;</li>
         <li>Comunicação via HTTPS (TLS 1.2+) e HSTS em todas as páginas e em todas as chamadas à API;</li>
@@ -538,7 +540,7 @@
       <ul>
         <li><strong>Dados de conta:</strong> enquanto a conta estiver ativa. Ao solicitar a exclusão, os identificadores pessoais (nome, e-mail e senha) são anonimizados e as sessões ativas são invalidadas, preservando-se apenas os registros financeiros que a lei exige manter;</li>
         <li><strong>Registros financeiros (pedidos, transações e eventos de pagamento):</strong> 5 anos, para cumprimento de obrigações legais, fiscais e de defesa em disputas (Código Tributário Nacional);</li>
-        <li><strong>Logs de acesso (Vercel):</strong> retidos por curto período, conforme a política de retenção da própria hospedagem;</li>
+        <li><strong>Logs de acesso (Render):</strong> retidos por curto período, conforme a política de retenção da própria hospedagem;</li>
         <li><strong>Logs de segurança (autenticação e ações administrativas):</strong> mantidos enquanto necessários para segurança, auditoria e prevenção a fraudes, e eliminados quando deixarem de ser necessários;</li>
         <li><strong>Estatísticas de reprodução:</strong> mantidas apenas para métricas agregadas do artista;</li>
         <li><strong>Newsletter (quando ativada em versão futura):</strong> até a revogação do consentimento;</li>
@@ -691,7 +693,7 @@
         <span class="current-page" aria-current="page">Política de Privacidade</span>
       </p>
       <p style="margin-top:0.75rem;font-size:0.75rem;opacity:0.7;">
-        Versão 1.3 · Última atualização: 2 de dezembro de 2026
+        Versão 1.5 · Última atualização: 6 de dezembro de 2026
       </p>
     </footer>
   </div>
@@ -776,7 +778,7 @@
         });
       });
 
-      console.log('[privacidade] Página carregada · Versão 1.3');
+      console.log('[privacidade] Página carregada · Versão 1.5');
     })();
   </script>
 </body>
