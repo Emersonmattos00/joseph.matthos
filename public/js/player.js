@@ -1,5 +1,9 @@
-// js/player.js — v33.6 (Curtida apenas no miniplayer)
+// js/player.js — v34.0 (PMP-01: miniplayer do painel no player)
 'use strict';
+
+// PMP-01: a pílula amp-* é montada por este módulo irmão — vista do motor,
+// sem <audio> próprio (o player troca o elemento a cada faixa).
+import { initPublicMiniPlayer } from './miniplayer.js';
 
 const DEFAULT_COVER = '/assets/img/tema.webp';
 const MAX_SHUFFLE_HISTORY = 50;
@@ -80,9 +84,6 @@ function showToast(msg) {
     setTimeout(() => { t.classList.remove('visible'); setTimeout(() => t.remove(), 300); }, 2500);
   } catch (e) { console.warn('[player] Falha ao exibir toast:', e); }
 }
-function getLikeState(k) { try { return localStorage.getItem(k) === '1'; } catch { return false; } }
-function setLikeState(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); return true; } catch { return false; } }
-
 class AlbumError extends Error {
   constructor(msg, reason) { super(msg); this.name = 'AlbumError'; this.reason = reason; }
 }
@@ -180,14 +181,9 @@ const els = {
   fullscreenBtn: document.getElementById('fullscreenBtn'),
   shuffleBtn: document.getElementById('shuffleBtn'),
   repeatBtn: document.getElementById('repeatBtn'),
-  miniPlayer: document.getElementById('miniPlayer'),
-  miniCover: document.getElementById('miniCover'),
-  miniTitle: document.getElementById('miniTitle'),
-  miniArtist: document.getElementById('miniArtist'),
-  miniPlayBtn: document.getElementById('miniPlayBtn'),
-  miniNextBtn: document.getElementById('miniNextBtn'),
-  miniPrevBtn: document.getElementById('miniPrevBtn'),
-  miniOpenBtn: document.getElementById('miniOpenBtn'),
+  // PMP-01: a pílula (#miniPlayer) é montada por js/miniplayer.js após o boot —
+  // getter evita snapshot null feito antes da montagem.
+  get miniPlayer() { return document.getElementById('miniPlayer'); },
   playlistsContainer: document.getElementById('playlistsContainer')
 };
 
@@ -351,27 +347,14 @@ function setCatalogLoading(loading) {
   }
 }
 
-// ─── Sincronização de Curtida (Agora apenas no miniplayer) ───
-function syncLikeUI(trackId, isLiked) {
-  const miniLikeBtn = document.getElementById('miniLikeBtn');
-  if (miniLikeBtn && currentTrackId === String(trackId)) {
-    miniLikeBtn.classList.toggle('active', isLiked);
-    miniLikeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
-  }
-}
-
 // ─── Limpeza completa da UI ───
 function clearPlayerUI() {
   try { if (els.title) els.title.textContent = 'Nenhuma faixa selecionada'; } catch (e) { console.warn(e); }
   try { if (els.artist) els.artist.textContent = ''; } catch (e) { console.warn(e); }
   try { if (els.cover) els.cover.src = DEFAULT_COVER; } catch (e) { console.warn(e); }
   try { if (els.container) els.container.style.setProperty('--player-bg', `url('${DEFAULT_COVER}')`); } catch (e) { console.warn(e); }
-  try { if (els.miniCover) els.miniCover.style.backgroundImage = `url('${DEFAULT_COVER}')`; } catch (e) { console.warn(e); }
-  try { if (els.miniTitle) els.miniTitle.textContent = ''; } catch (e) { console.warn(e); }
-  try { if (els.miniArtist) els.miniArtist.textContent = ''; } catch (e) { console.warn(e); }
   try {
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   } catch (e) { console.warn(e); }
   try { resetProgressUI(); } catch (e) { console.warn(e); }
   try { const lc = document.getElementById('lyricsContent'); if (lc) lc.innerHTML = '<p class="lyrics-empty">Nenhuma letra sincronizada.</p>'; } catch (e) { console.warn(e); } // LYR-01
@@ -421,7 +404,6 @@ async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerTo
   if (snapshot.wasPaused) {
     try {
       if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-      if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     } catch {}
     return { restored: true, playbackStarted: false };
   }
@@ -451,7 +433,8 @@ function updateTabState(activeTab) {
   if (!name) return;
   tabs.forEach(t => { const on = t === activeTab; t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1; });
   tabContents.forEach(c => { const on = c.id === `tab-${name}`; c.classList.toggle('active', on); c.hidden = !on; });
-  if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'flex' : 'none';
+  // PMP-01: 'block' (pílula do painel) — 'flex' quebrava o layout da .amp-main
+  if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'block' : 'none';
   if (name === 'albums') renderAlbumsTab();
   if (name === 'playlists') renderPlaylistsTab();
   if (name === 'radio') renderRadioTab();
@@ -889,10 +872,7 @@ function showPlayerLoadError(err) {
     els.artist.textContent = 'Falha ao carregar o áudio — tente novamente ou escolha outra faixa.';
   }
   if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-  if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   try { resetProgressUI(); } catch (e) { /* noop */ }
-  if (els.miniTitle) els.miniTitle.textContent = meta && meta.title ? meta.title : '—';
-  if (els.miniArtist) els.miniArtist.textContent = 'Falha ao carregar';
 }
 
 function updatePlayerUI(meta) {
@@ -902,9 +882,6 @@ function updatePlayerUI(meta) {
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   if (els.cover) els.cover.src = c;
   if (els.container) els.container.style.setProperty('--player-bg', `url('${c}')`);
-  if (els.miniCover) els.miniCover.style.backgroundImage = `url('${c}')`;
-  if (els.miniTitle) els.miniTitle.textContent = meta.title;
-  if (els.miniArtist) els.miniArtist.textContent = meta.artist || 'Joseph Matthos';
   // Espelho na aba Rádio (mesma faixa, cara de player).
   const radioCoverEl = document.getElementById('radioCover');
   if (radioCoverEl) radioCoverEl.src = c;
@@ -914,18 +891,7 @@ function updatePlayerUI(meta) {
   if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
     ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
-  
-  // Atualiza o coração no miniplayer
-  const lk = getLikeState(`jm_like_${meta.id}`);
-  syncLikeUI(meta.id, lk);
 
-  const miniMuteBtn = document.getElementById('miniMuteBtn');
-  if (miniMuteBtn) {
-    const isMuted = currentAudio ? currentAudio.muted : false;
-    miniMuteBtn.innerHTML = isMuted
-      ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
-      : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
-  }
   updateMediaSessionMetadata(meta);
 }
 function resetProgressUI() {
@@ -934,8 +900,6 @@ function resetProgressUI() {
   if (els.duration) els.duration.textContent = '0:00';
   const mainRing = document.getElementById('progressRingCircle');
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c; }
-  const miniRing = document.getElementById('miniProgressRingCircle');
-  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c; }
   const radioFill = document.getElementById('radioProgressFill');
   if (radioFill) radioFill.style.width = '0%';
   const radioCur = document.getElementById('radioCurrentTime');
@@ -962,8 +926,6 @@ function updateProgressUI() {
   if (els.duration) els.duration.textContent = formatTime(d);
   const mainRing = document.getElementById('progressRingCircle');
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c - (percent * c); }
-  const miniRing = document.getElementById('miniProgressRingCircle');
-  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c - (percent * c); }
   // Espelho da aba Rádio.
   const radioFill = document.getElementById('radioProgressFill');
   if (radioFill) radioFill.style.width = `${percent * 100}%`;
@@ -1049,7 +1011,6 @@ function attachPlaybackListeners(a) {
   a.addEventListener('play', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
-    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
     const radioPlayIcon = document.getElementById('radioPlayIcon');
     if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     clearInterval(updateInterval);
@@ -1059,7 +1020,6 @@ function attachPlaybackListeners(a) {
   a.addEventListener('pause', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const radioPlayIcon = document.getElementById('radioPlayIcon');
     if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     clearInterval(updateInterval);
@@ -1087,7 +1047,6 @@ function attachPlaybackListeners(a) {
     console.warn(`[player] Erro de mídia (code=${code}):`, a.error);
     showToast('Falha na reprodução.');
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     clearInterval(updateInterval);
   });
 }
@@ -1183,6 +1142,9 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
 
     createdAudio = new Audio();
     createdAudio.preload = 'auto';
+    // PMP-01: o miniplayer aplica volume/mudo salvos em cada novo <audio>
+    // (cada faixa cria um elemento novo — sem isto o volume reseta a 100%).
+    try { window.JMPlayerBridge?.applyAudioDefaults?.(createdAudio); } catch (e) { console.warn(e); }
 
     let failAudioReady = null;
     const audioReady = new Promise((resolve, reject) => {
@@ -1273,7 +1235,7 @@ async function commitTrack(prepared, autoplay, operationId, navigationToken, res
     // (ex.: rádio) — antes ele só era exibido ao trocar de aba.
     if (els.miniPlayer && currentTrackId) {
       const activeTab = document.querySelector('.mobile-tab.active')?.dataset.tab;
-      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'flex' : 'none';
+      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'block' : 'none';
     }
 
     if (!autoplay) {
@@ -1409,6 +1371,27 @@ async function playTrack(trackId, options = {}) {
 
 // ─── CONTROLES PÚBLICOS ───
 window.playerPlay = () => requestTogglePlay();
+
+// ─── PMP-01: ponte de estado para o miniplayer público (js/miniplayer.js) ───
+// A pílula é uma VISTA do motor: lê o estado por getters e aciona os mesmos
+// controles públicos (playerPlay/playerNext/toggleShuffle/...). Ela NÃO tem
+// <audio> próprio — o elemento troca a cada faixa (commitTrack) e a ponte
+// devolve sempre o atual. applyAudioDefaults é preenchido pela pílula no
+// init e aplicado pelo prepareTrack a cada novo Audio().
+window.JMPlayerBridge = {
+  getAudio: () => currentAudio,
+  getMeta: () => currentTrackMeta,
+  getContext: () => currentPlaybackContext,
+  isShuffle: () => shuffleEnabled,
+  getRepeat: () => repeatMode,
+  getShuffleOrder: () => ({
+    history: shuffleHistory.slice(),
+    index: shuffleHistoryIndex,
+    queue: shuffleQueue.slice(),
+    version: shuffleQueueVersion
+  }),
+  applyAudioDefaults: null
+};
 
 window.tocarMusicaDaLista = async (id, mode = 'user') => {
   id = normalizeTrackId(id);
@@ -2316,6 +2299,9 @@ async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
+  // PMP-01: monta a pílula antes de qualquer switchTab/commitTrack —
+  // ambos escrevem style.display no #miniPlayer.
+  try { initPublicMiniPlayer(); } catch (e) { console.warn('[player] miniplayer público:', e); }
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
@@ -2341,29 +2327,6 @@ async function bootPlayer() {
     if (!document.fullscreenElement) els.container.requestFullscreen().catch(e => console.warn(e));
     else { try { document.exitFullscreen().catch(e => console.warn(e)); } catch (e) {} }
   });
-  els.miniPlayBtn?.addEventListener('click', () => window.playerPlay());
-  els.miniNextBtn?.addEventListener('click', () => window.playerNext(false));
-  els.miniPrevBtn?.addEventListener('click', () => window.playerPrev());
-  els.miniOpenBtn?.addEventListener('click', () => switchTab('player'));
-
-  // ─── Mini-player retrátil (alça superior recolhe/expande) ───
-  const miniCollapseBtn = document.getElementById('miniCollapseBtn');
-  if (miniCollapseBtn && els.miniPlayer) {
-    let miniCollapsed = false;
-    try { miniCollapsed = sessionStorage.getItem('mini_collapsed') === 'true'; } catch {}
-    const applyMiniCollapse = (on) => {
-      els.miniPlayer.classList.toggle('is-collapsed', on);
-      miniCollapseBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
-      miniCollapseBtn.setAttribute('aria-label', on ? 'Expandir mini-player' : 'Recolher mini-player');
-      miniCollapseBtn.title = on ? 'Expandir mini-player' : 'Recolher mini-player';
-    };
-    applyMiniCollapse(miniCollapsed);
-    miniCollapseBtn.addEventListener('click', () => {
-      miniCollapsed = !miniCollapsed;
-      try { sessionStorage.setItem('mini_collapsed', String(miniCollapsed)); } catch {}
-      applyMiniCollapse(miniCollapsed);
-    });
-  }
 
   // ─── Controles da aba Rádio (espelham os da aba player) ───
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
@@ -2387,39 +2350,8 @@ async function bootPlayer() {
   document.getElementById('shuffleBtn')?.addEventListener('click', window.toggleShuffle);
   document.getElementById('repeatBtn')?.addEventListener('click', window.toggleRepeat);
 
-  // Botão de curtir do miniplayer mantido aqui
-  document.getElementById('miniLikeBtn')?.addEventListener('click', () => {
-    if (!currentTrackId) return;
-    const key = `jm_like_${currentTrackId}`;
-    const lk = getLikeState(key);
-    if (setLikeState(key, !lk)) { syncLikeUI(currentTrackId, !lk); showToast(!lk ? 'Curtido!' : 'Removido'); }
-  });
-
-  document.getElementById('miniShareBtn')?.addEventListener('click', async () => {
-    if (!currentTrackMeta) return;
-    const url = `${location.origin}/player.html?id=${encodeURIComponent(currentTrackId)}`;
-    const sd = { title: `${currentTrackMeta.title} — Joseph Matthos`, url };
-    if (navigator.share) { try { await navigator.share(sd); return; } catch {} }
-    if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } }
-  });
-
-  document.getElementById('miniMuteBtn')?.addEventListener('click', () => {
-    if (!currentAudio) return;
-    currentAudio.muted = !currentAudio.muted;
-    const btn = document.getElementById('miniMuteBtn');
-    if (btn) {
-      btn.innerHTML = currentAudio.muted
-        ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
-        : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
-    }
-  });
-
   els.playBtn?.setAttribute('aria-label', 'Play/Pause');
   els.fullscreenBtn?.setAttribute('aria-label', 'Alternar tela cheia');
-  els.miniPlayBtn?.setAttribute('aria-label', 'Play/Pause');
-  els.miniNextBtn?.setAttribute('aria-label', 'Próxima faixa');
-  els.miniPrevBtn?.setAttribute('aria-label', 'Faixa anterior');
-  els.miniOpenBtn?.setAttribute('aria-label', 'Abrir player');
 
   const shuffleBtn = document.getElementById('shuffleBtn');
   if (shuffleBtn) {
