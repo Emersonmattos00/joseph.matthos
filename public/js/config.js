@@ -20,10 +20,11 @@
      - Quando o backend funciona, o site lê do banco.
 
    📦 Fonte de verdade (produção):
-     - `albums` + `tracks`   → estrutura da discografia
-     - `site_content`        → textos, hero, sobre, filosofia, planos, contato, aparência
-     - env vars (MP_*)       → preços dos planos de assinatura
-     - env vars (RENTAL_*)   → preços dos planos de aluguel
+     - `albums` + `tracks`        → estrutura da discografia
+     - `site_content`             → textos, hero, sobre, filosofia, planos, contato, aparência
+     - tabelas `plans` + `rental_products` → preços (geridos pelo painel
+       administrativo; o front recebe `plans[]` e `rentalPlans[]` do
+       /api/public). NENHUMA env de preço no backend e NENHUM preço aqui.
 
    🚫 Áudios e álbuns NÃO moram aqui.
      Eles vêm de /api/public (albums + tracks) e /api/stream (URLs).
@@ -86,7 +87,7 @@ export const DEFAULT_CONTENT = {
     subtitle: "Entre a poesia concreta e o rap de reflexão, uma voz que incomoda e cura.",
     paragraphs: "<strong>Joseph Matthos</strong> não é apenas um rapper. É um cronista do invisível, um filósofo de esquina, um poeta que encontrou no beat a cadência perfeita para suas inquietações.\nNascido na periferia e formado nas ruas, Joseph transforma vivências cruas em letras que equilibram profundidade e acessibilidade.\nCom influências que vão de <strong>Racionais MC's</strong> a <strong>Fernando Pessoa</strong>, ele constrói pontes entre o sagrado e o cotidiano. Em <strong>Boom, Boom, Bàp</strong> (2026), palavras viram rumor, rumor vira verdade e verdade vira legado.",
     quote: "\u201cMinha rima é a filha da noite que pariu o dia.\u201d",
-    image: "assets/img/josephmatthos.webp"
+    image: "assets/img/avatarjm.webp"
   },
 
   filosofia: {
@@ -226,14 +227,10 @@ export const DEFAULT_CONTENT = {
 // ------------------------------------------------------------
 // ⚠️ PREÇOS NÃO FICAM AQUI.
 //
-// Fonte de verdade: `/api/public` (campo `rentalPlans[]`).
-// O backend lê das envs:
-//   RENTAL_PRICE_24H
-//   RENTAL_PRICE_48H
-//   RENTAL_PRICE_3D
-//   RENTAL_PRICE_5D
-//   RENTAL_PRICE_10D
-//   RENTAL_PRICE_15D
+// Fonte de verdade: `/api/public` (campo `rentalPlans[]`), que lê a
+// tabela `rental_products` gerida pelo painel administrativo (UP-04:
+// preço por produto de aluguel, por faixa/álbum — não existe campo de
+// preço em tracks nem env RENTAL_PRICE_*).
 //
 // Este array é usado APENAS como fallback quando /api/public
 // falha ou ainda não carregou. NUNCA exibe `price` daqui.
