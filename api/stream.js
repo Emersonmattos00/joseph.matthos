@@ -43,6 +43,7 @@ const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
 const { db } = require('./_db');
 const { tracks, rentals, subscriptions } = require('../src/schema.js');
 const { getAuthUser, clientIp, ALLOWED_ORIGINS } = require('./_lib');
+const { getAuthUser, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
 const {
   getPublicBaseUrl, getFullDeliveryUrl, publicBaseUrlEnvValue
@@ -140,6 +141,11 @@ const __apiHandler = async (req, res) => {
     }).from(tracks).where(eq(tracks.id, trackId)).limit(1);
   } catch (dbErr) {
     console.error('[stream] erro de banco na busca da faixa:', dbErr.code || dbErr.message);
+    // FIX 07/12/2026: DATABASE_NOT_CONFIGURED = env ausente → 503 claro
+    // (o player mostra "indisponível" em vez de erro genérico).
+    if (isDbNotConfiguredError(dbErr)) {
+      return sendError(res, 503, 'DATABASE_NOT_CONFIGURED');
+    }
     return sendError(res, 500, 'INTERNAL_STREAM_ERROR');
   }
 
