@@ -45,18 +45,19 @@ const { tracks, rentals, subscriptions } = require('../src/schema.js');
 const { getAuthUser, clientIp, ALLOWED_ORIGINS } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
 const {
-  getPublicBaseUrl, getFullDeliveryUrl
+  getPublicBaseUrl, getFullDeliveryUrl, publicBaseUrlEnvValue
 } = require('./_storage');
 
 // CDN pública de prévias (S4 revisado — UP-03; PC-01): getPublicBaseUrl
-// prioriza R2_PUBLIC_BASE_URL (https) e cai no CDN público padrão sem
-// lançar erro — prévia/playback não podem depender de envs quebradas.
-// O identificador é público por natureza (o navegador recebe o 302 em
-// toda reprodução); o warn mantém a ausência da env visível nos logs.
+// prioriza STORAGE_PUBLIC_BASE_URL (alias R2_PUBLIC_BASE_URL, https) e cai
+// no CDN público padrão do R2 sem lançar erro — prévia/playback
+// não podem depender de envs quebradas. O identificador é público por
+// natureza (o navegador recebe o 302 em toda reprodução); o warn mantém
+// a ausência da env visível nos logs.
 const CDN_BASE = getPublicBaseUrl();
-if (!/^https:\/\/[^/]+$/.test(String(process.env.R2_PUBLIC_BASE_URL || '').trim())) {
+if (!/^https:\/\/[^/]+$/.test(publicBaseUrlEnvValue())) {
   console.warn(
-    '[stream] R2_PUBLIC_BASE_URL ausente/inválida — prévias e fallback servidas pelo CDN público padrão (defina a env para apontar outro destino).'
+    '[stream] STORAGE_PUBLIC_BASE_URL ausente/inválida — prévias e fallback sem domínio público definido (defina a env apontando para o domínio Cloudflare do bucket).'
   );
 }
 
@@ -213,7 +214,7 @@ const __apiHandler = async (req, res) => {
 
     // Prévia → CDN pública (S4: env primeiro, fallback no CDN do bucket)
     if (!CDN_BASE || !CDN_BASE.startsWith('https://')) {
-      console.error('[stream] R2_PUBLIC_BASE_URL ausente/inválida para prévias.');
+      console.error('[stream] STORAGE_PUBLIC_BASE_URL ausente/inválida para prévias.');
       return sendError(res, 503, 'CDN_UNAVAILABLE',
         'Serviço de áudio temporariamente indisponível.');
     }
