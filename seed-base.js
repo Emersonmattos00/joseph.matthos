@@ -91,7 +91,7 @@ async function main() {
       slug: a.slug,
       artistId: artist.id,
       releaseDate: a.releaseDate,
-      coverUrl: `https://joseph-matthos-audio.us-west-004.backblazeb2.com/images/${a.cover}`,
+      coverUrl: `https://cdn.josephmatthos.com.br/images/${a.cover}`,
       sortOrder: created,
     });
 
