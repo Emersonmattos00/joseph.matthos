@@ -139,6 +139,12 @@ function isDbUnavailable(err) {
   let current = err;
   for (let depth = 0; current && depth < 5; depth++) {
     const code = String(current.code || '');
+    // FIX 07/12/2026 ("não loga"): DATABASE_NOT_CONFIGURED é lançado pelo
+    // stub de degradação do _db.js quando DATABASE_URL não está definida no
+    // ambiente. Antes caía no 500 genérico ("Erro interno") — o usuário não
+    // tinha como saber que era configuração ausente. Agora responde 503
+    // claro, em linha com a filosofia DB-01 (config ausente ≠ bug de código).
+    if (code === 'DATABASE_NOT_CONFIGURED') return true;
     if (NETWORK_ERR_CODES.has(code)) return true;
     if (/^08[0-9A-Z]{3}$/i.test(code)) return true;
     if (
