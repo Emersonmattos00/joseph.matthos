@@ -73,7 +73,7 @@ async function loadObjects() {
   const acct = (process.env.R2_ACCOUNT_ID || '').trim();
   const id = (process.env.R2_ACCESS_KEY_ID || '').trim();
   const secret = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
-  const privB = (process.env.R2_PRIVATE_BUCKET || process.env.R2_PUBLIC_BUCKET || process.env.B2_MEDIA_BUCKET || '').trim();
+  const privB = (process.env.R2_PRIVATE_BUCKET || process.env.R2_PUBLIC_BUCKET || process.env.R2_PUBLIC_BUCKET || '').trim();
   const pubB = (process.env.R2_PUBLIC_BUCKET || privB).trim();
   const faltam = [['R2_ACCOUNT_ID', acct], ['R2_ACCESS_KEY_ID', id], ['R2_SECRET_ACCESS_KEY', secret], ['R2_PRIVATE_BUCKET (ou R2_PUBLIC_BUCKET)', privB]].filter(([n, v]) => !v);
   if (faltam.length) { console.error('❌ Envs ausentes:', faltam.map(([n]) => n).join(', '), '— copie-as da Vercel para o .env.local ou use --fixture.'); process.exit(2); }

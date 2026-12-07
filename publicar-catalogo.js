@@ -159,7 +159,7 @@ async function main() {
     console.log('❌ VEREDITO: a tabela "albums" está VAZIA — não há o que publicar.');
     console.log('   O catálogo foi perdido neste banco. Caminhos possíveis:');
     console.log('   a) O DATABASE_URL aponta para outro banco/branch do Neon → confira o host no painel Neon e restaure a URL correta na Vercel.');
-    console.log('   b) O banco foi resetado → restaure o backup (Neon → Branches/Restore) ou reimporte via painel admin / scripts/import-b2.js.');
+    console.log('   b) O banco foi resetado → restaure o backup (Neon → Branches/Restore) ou reimporte via painel admin / painel administrativo (aba Uploads).');
     process.exit(1);
   }
 

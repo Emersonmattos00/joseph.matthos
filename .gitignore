@@ -163,3 +163,8 @@ awscliv2.zip
 *.zip
 .env.local
 env.local
+
+# Sessão/lixo locais que nunca devem ir para o Git (auditoria 05/12/2026)
+cookies.txt
+*.har
+.DS_Store

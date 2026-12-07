@@ -1,4 +1,4 @@
-/* sinc.js - Script para sincronizar o banco de dados com os álbuns no Backblaze B2 */
+/* sinc.js - Script para sincronizar o banco de dados com os álbuns no Cloudflare R2 */
 
 require('dotenv').config({ path: '.env.local' });
 const { neon } = require('@neondatabase/serverless');
@@ -6,12 +6,12 @@ const { S3Client, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 
 const sql = neon(process.env.DATABASE_URL);
 const client = new S3Client({
-  region: process.env.B2_MEDIA_REGION || 'us-east-005',
-  endpoint: process.env.B2_MEDIA_ENDPOINT || 'https://s3.us-east-005.backblazeb2.com',
+  region: 'auto',
+  endpoint: (process.env.R2_S3_ENDPOINT || 'https://' + (process.env.R2_ACCOUNT_ID || 'SEU_ACCOUNT_ID') + '.r2.cloudflarestorage.com'),
   forcePathStyle: true,
   credentials: {
-    accessKeyId: process.env.B2_KEY_ID,
-    secretAccessKey: process.env.B2_APPLICATION_KEY
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
   }
 });
 
@@ -20,7 +20,7 @@ async function listAll(prefix) {
   let token;
   do {
     const res = await client.send(new ListObjectsV2Command({
-      Bucket: process.env.B2_MEDIA_BUCKET,
+      Bucket: process.env.R2_PUBLIC_BUCKET,
       Prefix: prefix,
       ContinuationToken: token
     }));
@@ -40,7 +40,7 @@ function formatTitle(folderName) {
 }
 
 async function main() {
-  console.log('🧹 Sincronizando banco com o Backblaze...');
+  console.log('🧹 Sincronizando banco com o Cloudflare R2...');
 
   const audioFiles = await listAll('josephmatthos/');
   const b2Folders = new Set();

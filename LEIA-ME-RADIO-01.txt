@@ -1,0 +1,73 @@
+════════════════════════════════════════════════════════════════════
+ LEIA-ME — RADIO-01 (06/12/2026)
+ Correção: "a rádio lista 336 e diverge dos 388 áudios completos"
+════════════════════════════════════════════════════════════════════
+
+1) POR QUE ACONTECIA
+────────────────────
+A fila da rádio não vem direto do banco. Ela passa por portões que
+descartavam faixas em silêncio:
+
+  PORTÃO 1 · api/public.js   → só status = 'PUBLISHED'
+  PORTÃO 2 · api/public.js   → só faixas de álbum published = true
+                               (órfãs com album_id NULL também caem)
+  PORTÃO 3 · js/site.js      → descartava toda faixa SEM track_number.
+                               Faixas importadas em massa nasceram com
+                               track_number NULL (o schema não obriga:
+                               src/schema.js → track_number integer).
+
+388 (banco) − 52 (somatório dos portões) = 336 na fila.
+
+2) O QUE FOI CORRIGIDO NO CÓDIGO
+────────────────────────────────
+  · public/js/radio-queue.js (NOVO) — coletor canônico da fila:
+    faixa sem track_number NÃO é mais descartada; recebe a posição na
+    tracklist do álbum. Regra única, pura e testada.
+  · public/js/site.js — collectAllTracks() delega ao coletor novo.
+  · api/public.js — payload agora traz counts: {albums, tracks} e
+    build: '2026-12-06.1' → abrir /api/public no navegador mostra na
+    hora quantas faixas o site está recebendo.
+  · public/sw.js — CACHE_VERSION jm-v32 → jm-v33 (invalida cache dos
+    visitantes). public/index.html — site.js?v=1012.
+  · tests/radio-queue.test.js (NOVO, 14 casos). Suíte: 139/139 ✅.
+
+  Nenhuma migração; nenhum dado de produção tocado pelo deploy.
+
+3) O QUE RODAR NO AMBIENTE COM A DATABASE_URL REAL (Neon)
+──────────────────────────────────────────────────────────
+Passo 1 — diagnóstico (100% somente leitura):
+    node diagnostico-radio.js --esperado=388
+  → mostra faixa por faixa, com o motivo: rascunho (status DRAFT),
+    álbum oculto, órfã (album_id NULL), sem áudio, sem número.
+
+Passo 2 — correção dos dados (opcional, explícita, sem apagar nada):
+    node diagnostico-radio.js --corrigir-numeros --publicar-faixas
+  · --corrigir-numeros: preenche APENAS track_number NULL
+    (MAX+1 por álbum, ordem created_at/id, transação + advisory lock;
+    nunca toca em número existente).
+  · --publicar-faixas: publica rascunhos SOMENTE dentro de álbum já
+    publicado. Álbum oculto continua oculto de propósito — se quiser
+    publicar álbuns também: node publicar-catalogo.js --fix
+
+Passo 3 — re-diagnóstico e conferência:
+    node diagnostico-radio.js --esperado=388
+  → veredito ✅ 388/388.
+
+4) VALIDAÇÃO NO SITE (após deploy no Render)
+─────────────────────────────────────────────
+  1. Abra https://josephmatthos.com.br/api/public
+       → "build": "2026-12-06.1"  e  "counts": { "tracks": 388 }
+  2. No site, recarregue com cache limpo (Ctrl+Shift+R) — o SW novo
+     (jm-v33) assume na 2ª carga.
+  3. Rádio (player.html e fila do index) → total = counts.tracks.
+
+5) SE A CONFERÊNCIA AINDA DER MENOS QUE 388
+────────────────────────────────────────────
+  · counts.tracks < 388 → sobrou conteúdo fora dos portões 1/2:
+    rode o diagnóstico; remédios na seção 6 do AUDITORIA-2026-12-06.md.
+  · counts.tracks = 388 mas a fila mostra menos → cache do navegador:
+    feche TODAS as abas do site e reabra (o SW antigo morre com a aba);
+    confira "build" em /api/public para garantir que o deploy saiu.
+  · counts.tracks > 388 → o banco tem faixas além dos áudios completos
+    (ex.: rascunhos duplicados) — o diagnóstico lista tudo.
+════════════════════════════════════════════════════════════════════

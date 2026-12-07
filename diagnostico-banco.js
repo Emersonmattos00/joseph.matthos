@@ -9,6 +9,9 @@
 
    Como rodar (na raiz do projeto, onde fica src/ e drizzle/):
      node diagnostico-banco.js
+     node diagnostico-banco.js --esperado=388   ← compara com o nº de músicas
+                                                  completas que VOCÊ sabe
+                                                  que existem (ex.: 388)
      DATABASE_URL="postgresql://..." node diagnostico-banco.js
 
    Usa apenas @neondatabase/serverless, que já é dependência do projeto.
@@ -34,6 +37,14 @@ function loadEnv() {
   }
 }
 loadEnv();
+
+// AUD-07 (05/12/2026 — "são 388 músicas completas"): contagem esperada de
+// faixas, informável por --esperado=N. Com ela, o veredito vira concreto:
+// "388 esperadas, X no banco, Y servidas pela API" — sem exigir que você
+// interprete números crus. Se o banco tiver MENOS faixas que o esperado,
+// a causa mais provável é DATABASE_URL apontando para outro banco/branch.
+const ESPERADO_RAW = String(process.argv.find((a) => a.startsWith('--esperado=')) || '').split('=')[1] || '';
+const ESPERADO = /^\d+$/.test(ESPERADO_RAW) ? parseInt(ESPERADO_RAW, 10) : null;
 
 let Pool = null;
 try { Pool = require('@neondatabase/serverless').Pool; }
@@ -80,10 +91,27 @@ if (raw && bad.length === 0) {
     mark(ok, '✅', 'Conexão estabelecida (SELECT 1 OK).');
     sql = pool;
   } catch (e) {
-    const m = `${e.message} ${e.cause ? e.cause.message : ''}`;
-    mark(bad, '❌', `Falha na conexão: ${e.message}${e.cause ? ` (causa: ${e.cause.message})` : ''}`);
+    // AUD-07: o driver Neon (WebSocket) lança erros com message VAZIA quando
+    // o host não responde — o texto puro não basta. Monta a cadeia completa
+    // (message + cause) e os códigos (ENOTFOUND/ETIMEDOUT/28P01...) para a
+    // mensagem e para as dicas abaixo funcionarem em todos os cenários.
+    const parts = [
+      e.message, e.cause?.message, e.cause?.cause?.message,
+      ...(Array.isArray(e.errors) ? e.errors.flatMap((x) => [x?.message, x?.code]) : []), // AggregateError (WS múltiplo)
+      e.error?.message, e.error?.code
+    ].filter(Boolean);
+    const codes = [e.code, e.cause?.code, e.cause?.cause?.code].filter(Boolean);
+    const m = `${parts.join(' ')} ${codes.join(' ')}`;
+    let display = parts.join(' — ') || codes.join('/');
+    if (!display) {
+      // Erro VAZIO do driver Neon (sem message/code) — padrão documentado do
+      // driver WebSocket quando o host não responde (DNS, rede ou banco
+      // pausado). Nomeia o padrão em vez de despejar JSON bruto.
+      display = 'erro vazio do driver Neon — padrão de HOST INALCANÇÁVEL (URL errada, banco pausado ou rede bloqueando)';
+    }
+    mark(bad, '❌', `Falha na conexão: ${display}${codes.length ? ` [${codes.join('/')}]` : ''}`);
     if (/password authentication failed|28P01/i.test(m)) console.log('   → Senha do papel incorreta. Copie a connection string completa do painel Neon.');
-    if (/ENOTFOUND|getaddrinfo|ECONNREFUSED|timeout/i.test(m)) console.log('   → Host inalcançável: URL errada, banco pausado (Neon scale-to-zero acorda no 1º acesso) ou rede bloqueando 5432/443.');
+    if (/ENOTFOUND|getaddrinfo|ECONNREFUSED|timeout|ETIMEDOUT|EAI_AGAIN|ECONNRESET|1006|WebSocket|HOST INALCANÇÁVEL/i.test(m) || !parts.length) console.log('   → Host inalcançável: URL errada, banco pausado (Neon scale-to-zero acorda no 1º acesso) ou rede bloqueando 5432/443.');
     if (/SSL|ssl/i.test(m)) console.log('   → Exige TLS: acrescente ?sslmode=require na URL.');
   }
 } else {
@@ -141,21 +169,64 @@ if (sql) {
   // ── 4. DADOS ────────────────────────────────────────────────────────
   console.log('\n═══ 4. DADOS ═══');
   if (has('albums')) {
-    const d = (await q(`SELECT
-      (SELECT COUNT(*)::int FROM albums) AS albuns,
-      (SELECT COUNT(*)::int FROM albums WHERE published) AS publicados,
-      (SELECT COUNT(*)::int FROM tracks) AS faixas,
-      (SELECT COUNT(*)::int FROM tracks WHERE published) AS faixas_pub,
-      (SELECT COUNT(*)::int FROM users) AS usuarios,
-      (SELECT COUNT(*)::int FROM plans) AS planos,
-      (SELECT COUNT(*)::int FROM rental_products) AS alugueis_prod,
-      (SELECT COUNT(*)::int FROM tracks WHERE full_path IS NULL AND stream_key IS NULL) AS faixas_sem_audio`))[0];
-    mark(ok, 'ℹ️', `Álbuns: ${d.albuns} (${d.publicados} publicados) | Faixas: ${d.faixas} (${d.faixas_pub} publicadas) | Usuários: ${d.usuarios} | Planos: ${d.planos} | Produtos de aluguel: ${d.alugueis_prod}`);
-    if (d.albuns === 0) mark(bad, '❌', 'Catálogo VAZIO: 0 álbuns no banco — publique/importe conteúdo no painel.');
-    else if (d.publicados === 0) mark(bad, '❌', 'Todos os álbuns com published=false → o site mostra 0 álbuns (por design).');
-    else mark(ok, '✅', `Catálogo publicável: ${d.publicados} álbum(ns) visíveis no site.`);
-    if (d.faixas_sem_audio > 0) mark(warn, '⚠️', `${d.faixas_sem_audio} faixa(s) SEM stream_key e SEM full_path (sem áudio associado).`);
-    if (d.planos === 0) mark(warn, '⚠️', 'Nenhum plano cadastrado (assinatura não configurável).');
+    // AUD-07 (05/12/2026): contagens alinhadas EXATAMENTE com o que a API
+    // pública serve (api/public.js):
+    //   álbuns   → published = true
+    //   faixas   → status = 'PUBLISHED' e álbum published (o boolean
+    //              published da faixa é auxiliar — antes este script contava
+    //              por ele e podia acusar "faixas publicadas" que o site
+    //              NÃO mostra: published=true + status DRAFT é invisível);
+    //   planos   → active = true (planos com active=false não aparecem);
+    //   aluguéis → active = true.
+    // Consulta resiliente: falha aqui é registrada e o diagnóstico segue
+    // (antes, qualquer erro abortava o script inteiro com "erro inesperado",
+    // sem mostrar as seções 5/6 — inútil justamente quando o banco está mal).
+    try {
+      const d = (await q(`SELECT
+        (SELECT COUNT(*)::int FROM albums) AS albuns,
+        (SELECT COUNT(*)::int FROM albums WHERE published) AS publicados,
+        (SELECT COUNT(*)::int FROM tracks) AS faixas,
+        (SELECT COUNT(*)::int FROM tracks WHERE status = 'PUBLISHED') AS faixas_pub,
+        (SELECT COUNT(*)::int FROM tracks WHERE published AND status <> 'PUBLISHED') AS faixas_divergentes,
+        (SELECT COUNT(*)::int FROM tracks t WHERE t.status = 'PUBLISHED' AND (t.album_id IS NULL OR NOT EXISTS (SELECT 1 FROM albums a WHERE a.id = t.album_id AND a.published))) AS faixas_fora_de_album_publicado,
+        (SELECT COUNT(*)::int FROM users) AS usuarios,
+        (SELECT COUNT(*)::int FROM plans) AS planos,
+        (SELECT COUNT(*)::int FROM plans WHERE active) AS planos_ativos,
+        (SELECT COUNT(*)::int FROM rental_products) AS alugueis_prod,
+        (SELECT COUNT(*)::int FROM rental_products WHERE active) AS alugueis_ativos,
+        (SELECT COUNT(*)::int FROM tracks WHERE full_path IS NULL AND stream_key IS NULL) AS faixas_sem_audio`))[0];
+
+      // Visível pela API = faixa PUBLISHED dentro de álbum publicado.
+      const faixasVisiveis = Math.max(0, d.faixas_pub - d.faixas_fora_de_album_publicado);
+
+      mark(ok, 'ℹ️', `Álbuns: ${d.albuns} (${d.publicados} publicados) | Faixas: ${d.faixas} (${d.faixas_pub} status PUBLISHED) | Usuários: ${d.usuarios}`);
+      mark(ok, 'ℹ️', `Planos: ${d.planos} (${d.planos_ativos} ativos) | Produtos de aluguel: ${d.alugueis_prod} (${d.alugueis_ativos} ativos)`);
+      mark(ok, 'ℹ️', `Catálogo que o site enxerga: ${d.publicados} álbum(ns) e ${faixasVisiveis} faixa(s) servíveis pela API.`);
+
+      if (d.albuns === 0) mark(bad, '❌', 'Catálogo VAZIO: 0 álbuns no banco — publique/importe conteúdo no painel.');
+      else if (d.publicados === 0) mark(bad, '❌', 'Todos os álbuns com published=false → o site mostra 0 álbuns (por design).');
+      else mark(ok, '✅', `Catálogo publicável: ${d.publicados} álbum(ns) visíveis no site.`);
+
+      if (d.faixas_divergentes > 0) mark(warn, '⚠️', `${d.faixas_divergentes} faixa(s) com published=true mas status DRAFT — o site NÃO mostra (API filtra por status='PUBLISHED'). Corrija com: node publicar-catalogo.js --fix`);
+      if (d.faixas_fora_de_album_publicado > 0 && d.faixas_pub > 0) mark(warn, '⚠️', `${d.faixas_fora_de_album_publicado} faixa(s) PUBLISHED fora de álbum publicado — invisíveis no site (API só lista faixas de álbuns publicados).`);
+      if (d.faixas_sem_audio > 0) mark(warn, '⚠️', `${d.faixas_sem_audio} faixa(s) SEM stream_key e SEM full_path (sem áudio associado).`);
+      if (d.planos === 0) mark(warn, '⚠️', 'Nenhum plano cadastrado (assinatura não configurável).');
+      else if (d.planos_ativos === 0) mark(bad, '❌', 'Planos existem mas TODOS com active=false → o site mostra 0 planos (a API filtra active=true). Ative no painel → Planos.');
+      if (d.alugueis_prod > 0 && d.alugueis_ativos === 0) mark(warn, '⚠️', 'Produtos de aluguel existem mas TODOS inativos → sem opções de aluguel no site.');
+
+      // Veredito contra o número que você declarou (ex.: 388 músicas completas).
+      if (ESPERADO !== null) {
+        if (d.faixas < ESPERADO) {
+          mark(bad, '❌', `ESPERADAS ${ESPERADO} músicas, mas o banco tem ${d.faixas} faixa(s) no TOTAL — faltam ${ESPERADO - d.faixas}. DATABASE_URL pode estar apontando para OUTRO banco/branch do Neon (confira o host no painel Neon) ou o catálogo foi perdido (restaure backup em Neon → Branches/Restore).`);
+        } else if (faixasVisiveis < ESPERADO) {
+          mark(bad, '❌', `ESPERADAS ${ESPERADO} músicas visíveis, mas só ${faixasVisiveis} são servidas pela API (${d.faixas - faixasVisiveis} ocultas por published/status/álbum). Corrija com: node publicar-catalogo.js --fix`);
+        } else {
+          mark(ok, '✅', `As ${ESPERADO} músicas esperadas estão TODAS visíveis para a API — se o site ainda não mostra, o problema é o AMBIENTE (Vercel/Neon), não o banco.`);
+        }
+      }
+    } catch (err) {
+      mark(warn, '⚠️', `Consulta de dados falhou (${String(err.message || err).slice(0, 140)}) — prosseguindo com o restante do diagnóstico.`);
+    }
   }
 }
 
@@ -187,6 +258,9 @@ if (missingMigrations.length && sql) {
   console.log(` ${++plano}. Aplique ao banco, nesta ordem: ${missingMigrations.join(' → ')} — arquivos em drizzle/ (ex.: "psql $DATABASE_URL -f drizzle/0008_session_columns.sql").`);
 }
 if (bad.some(m => m.includes('published=false'))) { console.log(` ${++plano}. Publique os álbuns (painel → publicar) para o catálogo aparecer no site.`); }
+if (bad.some(m => m.includes('active=false'))) { console.log(` ${++plano}. Ative os planos no painel (Planos → editar → ativo) para os preços aparecerem no site.`); }
+if (warn.some(m => m.includes('status DRAFT') || m.includes('invisíveis no site'))) { console.log(` ${++plano}. Faixas ocultas por status/publicação: rode node publicar-catalogo.js --fix para publicar álbuns + faixas de uma vez.`); }
+if (bad.some(m => m.includes('ESPERADAS') && m.includes('TOTAL'))) { console.log(` ${++plano}. O banco conectado NÃO é o que você espera: confira o host da DATABASE_URL no painel Neon (branch correta) e restaure/ajuste antes de qualquer outra ação.`); }
 if (bad.length === 0 && missingMigrations.length === 0) console.log(' Nada crítico encontrado ✅ — se o site ainda não mostra dados, confira o deploy (build mais recente) e os envs de R2/CDN.');
 console.log(`\nResultado: ${ok.length} verificação(ões) ok, ${warn.length} aviso(s), ${bad.length} problema(s) crítico(s).`);
 process.exit(bad.length ? 1 : 0);

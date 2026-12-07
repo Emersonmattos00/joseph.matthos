@@ -1,0 +1,81 @@
+════════════════════════════════════════════════════════════════════
+ JOSEPH MATTHOS — REMOÇÃO DO BACKBLAZE B2 · CLOUDFLARE R2 ÚNICO
+ Versão consolidada · 06/12/2026
+════════════════════════════════════════════════════════════════════
+
+DECISÃO APLICADA
+Você informou: "Remover B2 pois uso R2 Cloudflare". Toda a referência ao
+Backblaze B2 foi removida do projeto. O Cloudflare R2 é o único provedor
+de armazenamento (áudio completo, prévias e imagens) — exatamente como
+já roda na sua produção. NENHUM objeto precisa ser migrado.
+
+O QUE MUDOU
+1. api/_storage.js (v6 → v7)
+   - Camada de provedor B2/R2 removida. R2 é o único caminho.
+   - Envs lidas: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
+     R2_PUBLIC_BUCKET, R2_PRIVATE_BUCKET, STORAGE_PUBLIC_BASE_URL
+     (aliases genéricos STORAGE_ACCESS_KEY_ID/STORAGE_SECRET_ACCESS_KEY/
+     STORAGE_PUBLIC_BUCKET/STORAGE_PRIVATE_BUCKET também aceitos).
+   - STORAGE_PROVIDER e todas as envs B2_* foram descontinuadas: se
+     existirem no ambiente, são simplesmente ignoradas (sem quebrar).
+   - Quarentena, promoção atômica, URL assinada, MIME/ext/assinatura
+     mágica: tudo preservado como estava (v5/v6).
+
+2. api/_boot-check.js
+   - Valida o bloco R2 completo no boot e EXIGE R2_PUBLIC_BUCKET ≠
+     R2_PRIVATE_BUCKET (o áudio completo nunca pode estar no bucket
+     público).
+
+3. render.yaml / .env.example
+   - Bloco B2 (B2_KEY_ID, B2_APPLICATION_KEY, B2_MEDIA_ENDPOINT,
+     B2_MEDIA_BUCKET, B2_PRIVATE_BUCKET, STORAGE_PROVIDER) substituído
+     pelo bloco R2.
+
+4. server.js
+   - CSP sem *.backblazeb2.com (img-src/media-src/connect-src) — menos
+     origens permitidas, sem perda de função.
+
+5. Painel administrativo e site
+   - backup.js: card "Backblaze B2" → "Cloudflare R2"; textos do escopo
+     de backup atualizados.
+   - albums.js / miniplayer.js: hosts de mídia autorizados sem
+     backblazeb2.com.
+   - sw.js / stream.js: comentários atualizados.
+   - politica-privacidade.html: operadores LGPD corrigidos
+     (Backblaze → Cloudflare R2). Versão legal 1.4 → 1.5.
+
+6. Scripts
+   - EXCLUÍDOS (exclusivos de B2, sem função com R2):
+     b2-list.js, validate-b2.js, listar-b2.js, renomear-favela-b2.js,
+     scripts/b2-list.js, scripts/import-b2.js, scripts/link-b2-tracks.js
+   - MIGRADOS (23 scripts de manutenção: sync, previews, duração, mime,
+     streams, covers, seeds etc.): envs B2_* → R2_* e endpoints
+     *.backblazeb2.com → https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
+
+7. Documentação
+   - README.md e AUDITORIA-2026-12-06.md reescritos para a arquitetura
+     Render + Neon + Upstash + Cloudflare R2 + Cloudflare CDN + MP.
+
+VALIDAÇÃO EXECUTADA
+- npm test: 125/125 aprovados
+  (utils 95 · storage v7 R2-único 23 · boot smoke 7)
+- Sintaxe validada (node --check) em todos os .js alterados.
+- render.yaml validado como YAML.
+- Varredura global: nenhum uso funcional de B2_* ou backblazeb2.com
+  permanece no código (restam apenas notas históricas da remoção).
+
+O QUE VOCÊ PRECISA CONFERIR NO RENDER (Dashboard → Environment)
+  R2_ACCOUNT_ID            = 32 caracteres hex (Console Cloudflare → R2)
+  R2_ACCESS_KEY_ID         = Access Key do API Token R2 (Object Read & Write)
+  R2_SECRET_ACCESS_KEY     = Secret correspondente
+  R2_PUBLIC_BUCKET         = bucket público (images/, previews/)
+  R2_PRIVATE_BUCKET        = bucket privado (premium/)
+  STORAGE_PUBLIC_BASE_URL  = https://cdn.josephmatthos.com.br
+  (se houver B2_* ou STORAGE_PROVIDER=b2 sobrando no painel, pode
+   apagar — o código ignora, mas é higiene boa remover)
+
+Garanta que o bucket PRIVADO não tenha acesso público habilitado: a
+proteção do áudio premium depende disso (entrega só por URL assinada).
+
+Nenhum dado de produção foi alterado; nenhuma migration foi executada.
+════════════════════════════════════════════════════════════════════

@@ -2,16 +2,16 @@ require('dotenv').config({ path: '.env.local' });
 const { S3Client, ListObjectsV2Command, CopyObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
 
 const client = new S3Client({
-  region: process.env.B2_MEDIA_REGION || 'us-east-005',
-  endpoint: process.env.B2_MEDIA_ENDPOINT || 'https://s3.us-east-005.backblazeb2.com',
+  region: 'auto',
+  endpoint: (process.env.R2_S3_ENDPOINT || 'https://' + (process.env.R2_ACCOUNT_ID || 'SEU_ACCOUNT_ID') + '.r2.cloudflarestorage.com'),
   forcePathStyle: true,
   credentials: {
-    accessKeyId: process.env.B2_KEY_ID,
-    secretAccessKey: process.env.B2_APPLICATION_KEY
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
   }
 });
 
-const BUCKET = process.env.B2_MEDIA_BUCKET;
+const BUCKET = process.env.R2_PUBLIC_BUCKET;
 
 async function listAll(prefix) {
   const out = [];
@@ -29,7 +29,7 @@ async function listAll(prefix) {
 }
 
 async function main() {
-  console.log('🔧 Corrigindo Content-Type dos áudios no Backblaze B2...');
+  console.log('🔧 Corrigindo Content-Type dos áudios no Cloudflare R2...');
   const files = await listAll(''); 
   
   const audioFiles = files.filter(f => 

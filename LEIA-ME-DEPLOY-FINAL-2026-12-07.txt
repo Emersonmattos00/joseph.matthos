@@ -1,0 +1,165 @@
+════════════════════════════════════════════════════════════════════
+ JOSEPH MATTHOS — DEPLOY FINAL · 07/12/2026 (3ª RODADA)
+ "corrija de acordo com os erros indicados" — o print do DevTools
+════════════════════════════════════════════════════════════════════
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 1. O QUE O SEU PRINT PROVA (causa raiz, sem suposição)           │
+└──────────────────────────────────────────────────────────────────┘
+
+O que apareceu no DevTools (site.js?v=1012, 9 erros):
+
+  • GET /api/public            → 500
+  • GET /api/auth?action=me    → 500
+  • "Erro HTTP 500 ao carregar catálogo. [[object Object]]"
+  • "public retry 1/3 falhou" (reconexão automática)
+  • Discografia: "Catálogo temporariamente indisponível"
+
+O detalhe decisivo é o [[object Object]]: ele só aparece quando a
+resposta de erro JSON tem "error" como OBJETO. O código corrigido
+responde "error" como STRING (ex.: [CATALOG_UNAVAILABLE]).
+=> O backend em produção é uma VERSÃO ANTIGA do código.
+=> Confirmei direto do ar hoje:
+   • josephmatthos.vercel.app/api/health → JSON CONGELADO de
+     2026-12-04 (3 dias atrás, sem campo "build" — código velho);
+   • josephmatthos.vercel.app/api/public → página HTML
+     "500 FUNCTION_INVOCATION_FAILED" (função velha crashando);
+   • a URL do print (…3go3qp3ap…vercel.app) → 404
+     DEPLOYMENT_NOT_FOUND (deployment de preview já removido).
+
+Conclusão: NÃO há bug novo no código. Há DEPLOY DESATUALIZADO —
+o projeto da Vercel não recebeu o código corrigido (os patches de
+13:01/14:10 não foram aplicados ao repositório que a Vercel compila,
+ou o redeploy não aconteceu).
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 2. O PACOTE ÚNICO PARA COLOCAR NO AR                             │
+└──────────────────────────────────────────────────────────────────┘
+
+    joseph.matthos-DEPLOY-FINAL-2026-12-07.zip   (projeto COMPLETO)
+
+Contém TUDO que a Vercel precisa: api/ (6 funções corrigidas),
+public/ (site v=1013), vercel.json (CSP só R2 + no-store em /api),
+package.json + package-lock.json, server.js (Render), render.yaml,
+src/, drizzle/, scripts/, tests/, .env.example, documentação.
+SEM node_modules (a Vercel instala sozinha) e SEM segredos.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 3. COMO APLICAR (escolha UM caminho — os 3 funcionam)            │
+└──────────────────────────────────────────────────────────────────┘
+
+  A) Se a Vercel compila de um REPOSITÓRIO GITHUB (seu fluxo atual):
+     1. Extraia o zip EM CIMA do conteúdo do repo (substitua tudo:
+        apague os arquivos antigos do repo e copie os deste pacote —
+        inclusive as pastas api/ e public/ inteiras e o vercel.json).
+     2. Commit + push.
+     3. A Vercel cria o deployment automaticamente.
+     ⚠️ É o passo que falhou nas rodadas anteriores: o repo ficou com
+     public/ novo mas api/ ANTIGA — por isso o site estático carrega
+     e as APIs quebram. Substitua TUDO, não só parte.
+
+  B) Se você usa a CLI da Vercel:
+     npm i -g vercel
+     cd <pasta-extraída-do-zip>
+     vercel --prod
+     (sem node_modules e sem .env na pasta — o pacote já vem limpo)
+
+  C) Dashboard Vercel → seu projeto → aba Deployments:
+     "…" → Redeploy só funciona se o REPO já tiver o código novo.
+     Para subir o zip direto: Project → Settings não aceita upload;
+     use o caminho A ou B.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 4. ENVs OBRIGATÓRIAS (Dashboard Vercel → Settings →              │
+│    Environment Variables → Production — conferir TODAS)          │
+└──────────────────────────────────────────────────────────────────┘
+
+  Banco e app:
+    DATABASE_URL             (Neon pooler, sslmode=require)
+    APP_URL                  (https://josephmatthos.com.br)
+  Sessões (sem estas NINGUÉM loga):
+    JWT_SECRET               (32+ caracteres aleatórios)
+    ADMIN_USER               (login do painel ?admin)
+    ADMIN_PASSWORD_HASH      (gere com: npm run hash-admin)
+    ADMIN_SESSION_SECRET     (32+ caracteres)
+  CORS:
+    ALLOWED_ORIGINS          (https://josephmatthos.com.br,https://josephmatthos.vercel.app)
+                             — same-origin já é aceito por design;
+                             esta lista cobre os acessos externos
+  Armazenamento (Cloudflare R2 — único provedor):
+    R2_ACCOUNT_ID
+    R2_ACCESS_KEY_ID
+    R2_SECRET_ACCESS_KEY
+    R2_PUBLIC_BUCKET         (capas/prévias)
+    R2_PRIVATE_BUCKET        (áudio completo — DIFERENTE do público)
+    STORAGE_PUBLIC_BASE_URL  (https://cdn.josephmatthos.com.br)
+  Cache:
+    UPSTASH_REDIS_REST_URL
+    UPSTASH_REDIS_REST_TOKEN
+  Pagamentos:
+    MP_ACCESS_TOKEN
+    MP_WEBHOOK_SECRET
+  E-mail:
+    RESEND_API_KEY
+    RESEND_FROM_EMAIL
+  Recomendados:
+    AUDIT_HASH_SECRET, RATE_LIMIT_HASH_SECRET (32+ chars)
+    NODE_ENV=production
+
+  ⚠️ Depois de salvar/alterar qualquer env → REDEPLOY (envs só entram
+     nas funções no deploy seguinte).
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 5. VERIFICAÇÃO PÓS-DEPLOY (2 minutos, no navegador)              │
+└──────────────────────────────────────────────────────────────────┘
+
+  a) Abra https://<seu-domínio>/api/health
+     DEVE mostrar:
+        "build": "2026-12-07.2"   ← o carimbo NOVO desta rodada
+        "time": data/hora DE AGORA (não 2026-12-04!)
+        "ok": true
+     O MESMO JSON lista "integrations" (o que está configurado) e
+     "hints" (ação concreta para cada env ausente) — ajuste as envs
+     até "hints" ficar vazio.
+     Se aparecer build diferente ou time antigo = o deploy não
+     aplicou → refaça o PASSO 3 (substitua TUDO no repo/pasta).
+
+  b) Abra o site → discografia carrega (sem "indisponível").
+  c) Login de usuário → responde normalmente (não 500).
+  d) ?admin → painel abre com ADMIN_USER/senha.
+  e) DevTools → Console: NÃO deve mais aparecer o aviso
+     "[public] Backend em produção está DESATUALIZADO…".
+     (Se aparecer, o aviso agora está NA TELA, na caixa de erro do
+     catálogo — diagnóstico automático desta rodada.)
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 6. SE ALGO AINDA FALHAR, ME MANDE ISTO (1 print):                │
+└──────────────────────────────────────────────────────────────────┘
+
+  O JSON completo de /api/health (com "build" e "hints").
+  Com ele digo exatamente qual env/config falta — o próprio endpoint
+  já diz. Todo erro do código atual é JSON legível; página HTML de
+  erro da Vercel só existe em código antigo.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 7. O QUE MUDOU NO CÓDIGO NESTA 3ª RODADA                         │
+└──────────────────────────────────────────────────────────────────┘
+
+  • site.js: detecção DEPLOY-STALE — se a resposta de erro não tem
+    carimbo "build" (ou é HTML da Vercel), o site AVISA na própria
+    tela ("backend ANTIGO em produção — refaça o deploy") e no
+    console mostra o JSON real do erro em vez de [[object Object]];
+  • index.html: site.js?v=1013 (invalida cache do navegador);
+  • sw.js: CACHE_VERSION jm-v33 → jm-v34 (o Service Worker faz
+    cache-first de /js/site.js — sem o bump, visitante continuaria
+    com o site.js antigo mesmo após o deploy);
+  • api/health.js + api/public.js: carimbo de build → 2026-12-07.2;
+  • scripts/test-serverless-cold-start.js (NOVO): simulador da Vercel
+    — 14/14 casos JSON sem crash (zero-env e envs-fake).
+
+  Validação: npm test 139/139 · cold-start 14/14 · boot smoke 7/7
+  (dentro da suíte) · smoke HTTP do server.js 18/18 (rodada 2).
+
+  Arquitetura inalterada e única: Vercel/Render · Neon PostgreSQL ·
+  Upstash Redis · Cloudflare R2 (único storage) · Cloudflare CDN ·
+  Mercado Pago · Resend. Zero B2, zero Supabase.

@@ -4,17 +4,17 @@ const { S3Client, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 
 const sql = neon(process.env.DATABASE_URL);
 const client = new S3Client({
-  region: process.env.B2_MEDIA_REGION || 'us-east-005',
-  endpoint: process.env.B2_MEDIA_ENDPOINT || 'https://s3.us-east-005.backblazeb2.com',
+  region: 'auto',
+  endpoint: (process.env.R2_S3_ENDPOINT || 'https://' + (process.env.R2_ACCOUNT_ID || 'SEU_ACCOUNT_ID') + '.r2.cloudflarestorage.com'),
   forcePathStyle: true,
   credentials: {
-    accessKeyId: process.env.B2_KEY_ID,
-    secretAccessKey: process.env.B2_APPLICATION_KEY
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
   }
 });
 
 // CORREÇÃO: Usa o bucket de ÁUDIO (josephmatthos), não o de imagens (joseph.matthos)
-const BUCKET = process.env.B2_AUDIO_BUCKET || 'josephmatthos';
+const BUCKET = process.env.R2_PRIVATE_BUCKET || 'josephmatthos';
 
 function normalize(str) {
   return String(str || '')
@@ -47,7 +47,7 @@ async function main() {
   console.log(`Encontrados ${previewFiles.length} arquivos de preview no B2.`);
 
   if (previewFiles.length === 0) {
-    console.log('⚠️  Nenhum arquivo encontrado. Verifique se o B2_AUDIO_BUCKET está correto.');
+    console.log('⚠️  Nenhum arquivo encontrado. Verifique se o R2_PRIVATE_BUCKET está correto.');
     return;
   }
 

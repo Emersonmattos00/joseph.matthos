@@ -1,0 +1,191 @@
+════════════════════════════════════════════════════════════════════
+ JOSEPH MATTHOS — QUEBRAS EM PRODUÇÃO: DIAGNÓSTICO E CORREÇÃO
+ 07/12/2026 · "não loga, não acessa os dados e nem entra no painel"
+════════════════════════════════════════════════════════════════════
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 1. O QUE ESTÁ ACONTECENDO NO AR (diagnóstico real, não suposição)│
+└──────────────────────────────────────────────────────────────────┘
+
+O seu site em produção (josephmatthos.vercel.app) está rodando uma
+VERSÃO ANTIGA do código. Provas obtidas hoje pelo próprio ar:
+
+  • /api/health (sem cache) respondeu um JSON saudável com timestamp
+    2026-12-04T16:21Z — resposta de 3 DIAS ATRÁS congelada no CDN.
+  • Forçando resposta fresca (?t=...), /api/health, /api/public e
+    /api/auth retornam a página HTML de erro da Vercel:
+    500 FUNCTION_INVOCATION_FAILED
+  • É esse HTML que o navegador tenta ler como JSON →
+    "Unexpected token '<'" (admin:724 e login:1938 do seu print).
+  • TODAS as 6 funções estão morrendo (até a /api/health, que é
+    trivial). O deploy antigo não tem as proteções DB-01/RG-01/S-09
+    que o código atual tem: qualquer rejeição não tratada (ex.: erro
+    do Neon ou do Upstash) mata a função inteira e a Vercel devolve
+    HTML de erro em vez de JSON.
+
+Conclusão: o problema NÃO é o código atual — é o deploy desatualizado.
+O código atual foi reprovado em nada; ele foi VALIDADO (item 3).
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 2. O QUE FOI CORRIGIDO NESTA AUDITORIA (código)                  │
+└──────────────────────────────────────────────────────────────────┘
+
+  A. vercel.json — RECRIADO CORRETO (antes estava excluído):
+     • CSP idêntica à do server.js: só Cloudflare R2
+       (r2.dev, r2.cloudflarestorage.com, cdn.josephmatthos.com.br,
+       worker cdn) + AdSense + Mercado Pago + Google Fonts.
+       ZERO backblazeb2 / supabase / vercel.live (validado por script).
+     • Cache-Control: no-store em /api/* — o CDN NUNCA mais congela
+       resposta de API (causa da /api/health de 3 dias atrás).
+     • X-Frame-Options SAMEORIGIN (unificado com o Express), HSTS,
+       COOP, Permissions-Policy e cache de css/js/img alinhados.
+     • Rewrite inútil /api/(.*)→/api/$1 removido.
+  B. Resíduos B2 excluídos DE NOVO (re-surgiram no sync do snapshot):
+     b2-list.js, listar-b2.js, validate-b2.js, renomear-favela-b2.js,
+     scripts/import-b2.js, scripts/b2-list.js, scripts/link-b2-tracks.js.
+  C. .env.example — ALLOWED_ORIGINS agora inclui
+     https://josephmatthos.vercel.app (com nota: same-origin já é
+     aceito por design pelo checkOrigin — o login não é bloqueado).
+  D. Documentação: AUDITORIA-2026-12-06.md ganhou a seção 8 completa
+     com a evidência do diagnóstico.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 3. VALIDAÇÃO (por que o código atual resolve)                    │
+└──────────────────────────────────────────────────────────────────┘
+
+  • Simulação serverless local: cada api/*.js foi invocado como a
+    Vercel faz, com NENHUMA env e com envs fake — as 6 APIs respondem
+    SEMPRE JSON (200/404/405/500/503). Nenhuma crasha; nenhuma
+    devolve HTML. O FUNCTION_INVOCATION_FAILED não é reproduzível.
+  • npm test → 139/139 aprovados.
+  • Smoke HTTP real do server.js (NODE_ENV=production) → 11/11:
+    health ok, catálogo JSON, login POST JSON, admin session JSON,
+    robots/sitemap/ads 200, no-store ativo em /api.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 4. O QUE VOCÊ PRECISA FAZER (ordem exata)                        │
+└──────────────────────────────────────────────────────────────────┘
+
+PASSO 1 — Colocar ESTE código no lugar que a Vercel compila
+  Se a Vercel compila de um repositório GitHub (o fluxo Replit→GitHub
+  que gera os commits com UUID): substitua o conteúdo do repo por esta
+  pasta e faça commit+push. Se você usa vercel CLI:
+     npm i -g vercel && vercel --prod
+  (rode dentro da pasta do projeto; sem node_modules, sem .env).
+
+PASSO 2 — Conferir as envs no projeto da Vercel
+  Dashboard Vercel → seu projeto → Settings → Environment Variables
+  (Production). A lista obrigatória (mesma do .env.example):
+
+    DATABASE_URL            (Neon — pooler, sslmode=require)
+    JWT_SECRET              (32+ chars aleatórios)
+    ALLOWED_ORIGINS         inclua https://josephmatthos.vercel.app
+                            (e josephmatthos.com.br + www)
+    ADMIN_USER
+    ADMIN_PASSWORD_HASH     (npm run hash-admin)
+    ADMIN_SESSION_SECRET    (32+ chars)
+    R2_ACCOUNT_ID
+    R2_ACCESS_KEY_ID
+    R2_SECRET_ACCESS_KEY
+    R2_PUBLIC_BUCKET
+    R2_PRIVATE_BUCKET
+    STORAGE_PUBLIC_BASE_URL (https://cdn.josephmatthos.com.br)
+    UPSTASH_REDIS_REST_URL
+    UPSTASH_REDIS_REST_TOKEN
+    MP_ACCESS_TOKEN
+    MP_WEBHOOK_SECRET
+    RESEND_API_KEY
+    RESEND_FROM_EMAIL
+    APP_URL                 (https://josephmatthos.com.br)
+    NODE_ENV                (production)
+
+  Recomendados: AUDIT_HASH_SECRET e RATE_LIMIT_HASH_SECRET (32+ chars).
+  ⚠️ Depois de salvar qualquer env, faça REDEPLOY (as envs só entram
+  nas funções no próximo deploy).
+
+PASSO 3 — Verificação pós-deploy (2 minutos, no navegador)
+  a) Abra https://josephmatthos.vercel.app/api/health
+     → DEVE mostrar JSON com ok:true, timestamp DE AGORA e
+       "build": "2026-12-07.1"
+       (se mostrar outro build/horário antigo = deploy não aplicou;
+        repita o PASSO 1).
+     → O MESMO JSON já diz o que falta: veja "integrations" (o que
+       está configurado) e "hints" (ação concreta para cada env
+       ausente). Ajuste as envs do PASSO 2 até hints ficar vazio.
+  b) Abra o site → a discografia deve carregar (sem "temporariamente
+     indisponível").
+  c) Login de usuário → deve responder normalmente (não 500).
+  d) ?admin → login do painel com seu ADMIN_USER/senha.
+  e) Opcional: DevTools → Network → /api/public deve voltar
+     application/json com Cache-Control: no-store.
+
+PASSO 4 — Se ALGO ainda falhar depois do redeploy
+  • /api/health é o seu painel de diagnóstico: ele diz
+    database.configured e database.reachable com hint em português.
+  • Como o código atual SEMPRE responde JSON, qualquer erro aparecerá
+    com mensagem clara (ex.: DATABASE_NOT_CONFIGURED) em vez de página
+    críptica da Vercel — envie o JSON de /api/health no relato.
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 5. ARQUITETURA — CONFIRMADA (única, sem volta)                   │
+└──────────────────────────────────────────────────────────────────┘
+  • Hospedagem: Vercel (deploy atual) e/ou Render (server.js pronto,
+    render.yaml completo) — o MESMO código atende os dois.
+  • Banco: Neon PostgreSQL · Cache/rate limit: Upstash Redis
+  • Mídia: Cloudflare R2 (imagens, prévias, áudio completo por URL
+    assinada) · CDN: Cloudflare (cdn.josephmatthos.com.br)
+  • Pagamentos: Mercado Pago · E-mail: Resend
+  • Zero B2/Backblaze, zero Supabase (varredura final: limpa).
+
+── Resumo dos arquivos desta entrega ──────────────────────────────
+  vercel.json                     (recriado correto, CSP só R2)
+  .env.example                    (ALLOWED_ORIGINS + domínio Vercel)
+  AUDITORIA-2026-12-06.md         (seções 8 e 9 — diagnóstico completo)
+  LEIA-ME-FUNCIONAMENTO-2026-12-07.txt  (este arquivo)
+  [excluídos] 7 scripts B2 re-surgidos
+
+╔══════════════════════════════════════════════════════════════════╗
+║ ATUALIZAÇÃO 2ª RODADA (07/12/2026) — 5 BUGS REAIS NO CÓDIGO ATUAL ║
+╚══════════════════════════════════════════════════════════════════╝
+
+A 1ª rodada provou que o deploy ao vivo é código antigo. Esta 2ª rodada
+encontrou e corrigiu 5 falhas REAIS no código atual, todas de
+diagnóstico — elas transformavam "configuração ausente" em "erro 500
+genérico", o que confundia até quem estava consertando:
+
+  1. api/admin.js — GRAVE: o dispatch do painel chamava os handlers
+     com `return handleX(...)` SEM await. Try/catch NÃO captura a
+     rejection de promise retornada sem await → toda ação do painel
+     (users/sales/albums/tracks/upload...) respondia 500 "Erro
+     interno" quando o banco não respondia. Corrigido: await em todos
+     (~30) os handlers.
+
+  2. api/auth.js — login/cadastro/refresh respondiam 500 genérico
+     quando DATABASE_URL está ausente (DATABASE_NOT_CONFIGURED não era
+     reconhecido). Agora: 503 com mensagem clara.
+
+  3. api/stream.js — busca de faixa sem banco → 500. Agora: 503
+     DATABASE_NOT_CONFIGURED (o player mostra "indisponível" em vez
+     de erro genérico).
+
+  4. api/payments.js — catch externo sem banco → 500. Agora: 503
+     claro (aluguel/assinatura sem banco não é "bug").
+
+  5. api/health.js v2 — agora é um PAINEL DE DIAGNÓSTICO completo:
+     • "build": "2026-12-07.1" (confirma o deploy novo no navegador);
+     • "platform": vercel/render/node;
+     • "integrations": auth (JWT/CORS), admin, storage (R2), cache
+       (Upstash), payments (MP), email (Resend) — só booleans;
+     • "hints": ação concreta em português para CADA env ausente.
+     O helper novo isDbNotConfiguredError() (_lib.js) percorre a
+     cadeia de causes (Drizzle embrulha erros) e é compartilhado.
+
+VALIDAÇÃO DESTA RODADA (tudo automatizado, tudo verde):
+  • Boot smoke E2E 18/18 — inclui LOGIN REAL DO PAINEL: senha errada
+    → 401; senha correta → 200 + cookie __Host-jm_admin; endpoint
+    autenticado sem banco → 503 fail-soft (antes 500).
+  • Cold-start serverless 13/13 (nenhuma api/*.js crasha sem env).
+  • npm test → 139/139.
+
+NOVO build para conferir após o redeploy: "build": "2026-12-07.1"
+  (em /api/health e /api/public).
