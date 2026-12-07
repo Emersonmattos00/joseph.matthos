@@ -1067,6 +1067,21 @@ function timingSafeEq(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+// ─── DB não configurado (FIX 07/12/2026 — "não acessa os dados") ──────
+// O stub de degradação do _db.js lança code DATABASE_NOT_CONFIGURED quando
+// DATABASE_URL está ausente/inválida no ambiente. Isso é CONFIGURAÇÃO
+// ausente, não bug de código — deve virar 503 claro, nunca 500 genérico.
+// Erros podem chegar embrulhados (DrizzleQueryError → causa), então percorre
+// a cadeia de causes até 5 níveis. Usado por admin/stream/payments.
+function isDbNotConfiguredError(err) {
+  let current = err;
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (String(current.code || '') === 'DATABASE_NOT_CONFIGURED') return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 // ─── Exports ──────────────────────────────────────────────
 module.exports = {
   IS_PROD, VALID_PLANS, ALLOWED_ORIGINS,
@@ -1082,4 +1097,5 @@ module.exports = {
   checkOrigin, validatedOrigin,
   signHmac, verifyHmac,
   generateScryptHash, verifyScrypt, timingSafeEq,
+  isDbNotConfiguredError,
 };
