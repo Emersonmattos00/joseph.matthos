@@ -32,6 +32,7 @@ const {
   getAuthUser,
   checkOrigin,
   invalidatePlanCache,
+  isDbNotConfiguredError,
 } = require('./_lib');
 
 const { invalidateAccessCache } = require('./_cache');
@@ -1909,6 +1910,16 @@ const __apiHandler = async (req, res) => {
         ok: false,
         error: err.message || 'Requisição inválida.',
         code: err.code || null,
+      });
+    }
+
+    // FIX 07/12/2026: DATABASE_NOT_CONFIGURED = env ausente → 503 claro
+    // em vez de 500 genérico (aluguel/assinatura sem banco não é "bug").
+    if (isDbNotConfiguredError(err)) {
+      return res.status(503).json({
+        ok: false,
+        error: 'Serviço temporariamente indisponível (banco de dados não configurado).',
+        code: 'DATABASE_NOT_CONFIGURED',
       });
     }
 
