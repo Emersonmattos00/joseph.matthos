@@ -2,16 +2,21 @@ services:
   - type: web
     name: josephmatthos
     runtime: node
-    plan: free
+    # AUDIT 06/12/2026: o plano gratuito do Render pode suspender o serviço
+    # por inatividade e introduzir atraso de "spin-up" — inaceitável para uma
+    # plataforma comercial (loja + assinaturas). Ajuste o plano conforme a
+    # assinatura contratada (starter/standard) — ver README, seção Deploy.
+    plan: starter
     buildCommand: npm ci
     startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: 24.21.0
       - key: NODE_ENV
         value: production
-      
-      # ── Banco de Dados (Neon) ──
+
+      # ── Banco de Dados (Neon PostgreSQL) ──
       - key: DATABASE_URL
         sync: false
 
@@ -24,9 +29,11 @@ services:
         sync: false
       - key: ADMIN_SESSION_SECRET
         sync: false
-      # AUD 06/12/2026: incluía só o domínio onrender — login em
+      # AUD 06/12/2026 (mantido do deploy em produção): ORIGIN lista TODO
+      # domínio que faz login no painel — antes só o onrender e o login em
       # josephmatthos.com.br era bloqueado por CSRF ("Origem não permitida").
-      # www/apex/app são canonizados pelo _lib.js.
+      # www/apex/app são canonizados pelo _lib.js, mas o browser envia a
+      # origem ANTES da canonização → todos precisam estar aqui.
       - key: ALLOWED_ORIGINS
         value: https://josephmatthos.com.br,https://www.josephmatthos.com.br,https://app.josephmatthos.com.br,https://josephmatthos.onrender.com
 
@@ -40,22 +47,31 @@ services:
       # URL base para callbacks de pagamento e e-mails (obrigatória no
       # backend autônomo — resolveBaseUrl prioriza APP_URL).
       - key: APP_URL
-        sync: false
+        value: https://josephmatthos.com.br
 
-      # ── Cloudflare R2 (armazenamento de mídia) ──
-      # A stack migrou de Backblaze B2 para R2 (api/_storage.js usa R2_*).
+      # ── Armazenamento: Cloudflare R2 (S3-compatível) ──
+      # ARQUITETURA OFICIAL (decisão do titular, 06/12/2026): R2 é o único
+      # provedor de dados (áudio completo, prévias e imagens). Backblaze B2
+      # foi removido do projeto. O endpoint S3 é derivado do R2_ACCOUNT_ID.
       - key: R2_ACCOUNT_ID
-        sync: false
+        sync: false      # 32 caracteres hex — Console Cloudflare → R2
       - key: R2_ACCESS_KEY_ID
-        sync: false
+        sync: false      # API Token R2 com permissão Object Read & Write
       - key: R2_SECRET_ACCESS_KEY
         sync: false
+      # Buckets SEPARADOS: o áudio completo nunca pode estar no bucket
+      # público (entrega só por URL assinada de curta validade).
       - key: R2_PUBLIC_BUCKET
-        sync: false
+        sync: false      # capas (images/) e prévias (previews/)
       - key: R2_PRIVATE_BUCKET
-        sync: false
+        sync: false      # áudio completo (premium/)
+      # Domínio público de entrega (Cloudflare na frente do bucket público).
+      # O código aceita os DOIS nomes (STORAGE_PUBLIC_BASE_URL tem prioridade;
+      # R2_PUBLIC_BASE_URL é alias legado já configurado no dashboard).
+      - key: STORAGE_PUBLIC_BASE_URL
+        sync: false      # ex.: https://cdn.josephmatthos.com.br
       - key: R2_PUBLIC_BASE_URL
-        sync: false
+        sync: false      # opcional — alias aceito pelo código; pode ficar vazio
 
       # ── Resend (e-mails transacionais) ──
       - key: RESEND_API_KEY
