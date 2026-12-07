@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v34'; // BUMP (AUDITORIA COMPLETÍSSIMA 06/12/2026): radio.js R-07 (fila só com áudio completo) + player.js MS-02/RAD-01 v3 (?radio=1) + player.html com SW + api/public com counts/hasFullAudio. Sem isto, visitantes ficam com o player/rádio antigos em cache.
+const CACHE_VERSION = 'jm-v34'; // BUMP (DEPLOY-STALE 07/12/2026): site.js v=1013 — detecção de backend desatualizado ([object Object]/FUNCTION_INVOCATION_FAILED → aviso visível na caixa de erro do catálogo). Sem o bump, o SW cache-first continuaria servindo o site.js antigo mesmo após o deploy.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -40,13 +40,9 @@ const CACHE_STATIC = [
   '/css/style.css',
 
   // JS — site público
-  // AUDIT-CONS 06/12/2026: site.js faz import estático de radio.js e
-  // radio-queue.js — offline sem eles = site quebrado. Entram no precache.
   '/js/utils.js',
   '/js/config.js',
   '/js/site.js',
-  '/js/radio.js',
-  '/js/radio-queue.js',
 
   // Imagens padrão (fallback de layout)
   '/assets/img/tema.webp',
