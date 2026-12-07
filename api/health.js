@@ -29,7 +29,9 @@ const { runWithGuard } = require('./_runtime-guard');
 const { redisConfigured } = require('./_cache');
 
 // CAT-05: carimbo de build — deve subir junto com /api/public (public.js).
-const BUILD = '2026-12-07.1';
+// 2026-12-07.2 (3ª rodada): .1 nunca chegou ao ar (produção segue em código
+// de 04/12) — .2 confirma DEPLOY NOVO sem ambiguidade com pacotes antigos.
+const BUILD = '2026-12-07.2';
 
 function envOk(name, minLength = 1) {
   const value = String(process.env[name] || '').trim();
