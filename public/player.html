@@ -322,5 +322,17 @@
   </div>
 
   <script type="module" src="/js/player.js?v=45"></script>
+  <!-- AUDIT 06/12/2026: registro do SW no player (mesmo escopo '/', idempotente). -->
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      var host = location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return;
+      if (location.protocol !== 'https:') return;
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+      });
+    })();
+  </script>
 </body>
 </html>
