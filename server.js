@@ -7,16 +7,53 @@ if (process.env.NODE_ENV !== 'production') {
   require('dotenv').config({ path: '.env.local' });
 }
 
+// ENV-01 (auditoria 06/12/2026): relatório completo da configuração no boot.
+// Ausência NUNCA derruba o servidor (filosofia DB-01) — só diagnostica.
+require('./api/_boot-check').runBootCheck();
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
 
 app.disable('x-powered-by');
 
-// Cabeçalhos básicos de segurança.
+// ─── Segurança HTTP (AUDIT 06/12/2026 — herda as políticas do antigo
+//     vercel.json, agora aplicadas no próprio Express, porque o Render
+//     não lê configuração de headers de arquivo algum) ───────────────
+// CSP calibrada para a plataforma: AdSense (após consentimento LGPD),
+// Google Fonts, Mercado Pago (checkout), mídia do Cloudflare R2 (incl.
+// URLs assinadas S3, r2.dev e o Worker cdn.josephmatthos.com.br).
+// Sem Supabase, sem Vercel e sem Backblaze B2 — arquitetura única Render+R2.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://pagead2.googlesyndication.com https://*.adtrafficquality.google https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+  "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+  "img-src 'self' data: blob: https://*.r2.dev https://*.r2.cloudflarestorage.com https://cdn.josephmatthos.com.br https://josephmatthos-cdn.emerson-mattos00.workers.dev https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.gstatic.com https://*.adtrafficquality.google",
+  "media-src 'self' blob: https://*.r2.dev https://*.r2.cloudflarestorage.com https://cdn.josephmatthos.com.br https://josephmatthos-cdn.emerson-mattos00.workers.dev https://josephmatthos.onrender.com https://*.onrender.com",
+  "connect-src 'self' https://*.r2.dev https://api.mercadopago.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.josephmatthos.com.br https://josephmatthos-cdn.emerson-mattos00.workers.dev https://josephmatthos.onrender.com",
+  "frame-src https://*.mercadopago.com https://*.mercadolibre.com https://googleads.g.doubleclick.net https://*.googlesyndication.com https://*.google.com https://*.adtrafficquality.google",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  'upgrade-insecure-requests'
+].join('; ');
+
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Proteção contra clickjacking (duas camadas independentes).
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), usb=(), payment=(self), interest-cohort=()');
+  if (IS_PROD) {
+    // HSTS: só em produção (em dev http://localhost quebraria o site).
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('Content-Security-Policy', CSP);
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  }
   next();
 });
 
@@ -42,7 +79,16 @@ function isPublicPath(urlPath) {
       '/offline.html',
       '/politica-privacidade.html',
       '/termos-uso.html',
-      '/sw.js'
+      '/sw.js',
+      // AUDIT 07/12/2026: arquivos de raiz essenciais estavam 404 —
+      // /robots.txt e /sitemap.xml (SEO) e /ads.txt (verificação do
+      // AdSense exige o arquivo em https://dominio/ads.txt). Sem isso
+      // o Googlebot e o AdSense não viam os arquivos que existem em
+      // public/. Servidos no cache padrão (no-store não faz sentido
+      // para arquivos estáticos de texto).
+      '/robots.txt',
+      '/sitemap.xml',
+      '/ads.txt'
     ].includes(normalized)
   ) {
     return true;
@@ -63,7 +109,23 @@ const staticMiddleware = express.static(PUBLIC_DIR, {
   extensions: ['html'],
   index: 'index.html',
   dotfiles: 'deny',
-  fallthrough: true
+  fallthrough: true,
+  // Cache calibrado (herda a política do antigo vercel.json):
+  //  - CSS/JS: 5 min (revisões chegam rápido; SW + ?v= garantem frescor)
+  //  - imagens/áudio estático: 1 dia
+  //  - HTML/SW: SEM cache (o SW cuida do network-first/offline)
+  setHeaders(res, filePath) {
+    const normalized = '/' + path.relative(PUBLIC_DIR, filePath).split(path.sep).join('/');
+    if (normalized === '/sw.js' || normalized.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-cache');
+      return;
+    }
+    if (normalized.startsWith('/css/') || normalized.startsWith('/js/')) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+  }
 });
 
 app.use((req, res, next) => {
@@ -73,10 +135,11 @@ app.use((req, res, next) => {
 });
 
 // ─── APIs ──────────────────────────────────────────────────
-// 'health' também: existia em api/health.js mas não estava nesta lista —
-// no runtime Node (Render/EC2) /api/health devolvia 404 e o diagnóstico de
-// banco (Vercel serve o arquivo sozinho) ficava indisponível.
-const apiFiles = ['public', 'auth', 'stream', 'payments', 'admin', 'health'];
+// AUDIT 06/12/2026: "health" entrou na lista — o módulo existia mas nunca
+// era montado (404 em /api/health). Além de diagnóstico pelo navegador,
+// é o healthCheckPath do render.yaml: sem ele o Render consideraria o
+// serviço indisponível e reiniciaria em loop.
+const apiFiles = ['health', 'public', 'auth', 'stream', 'payments', 'admin'];
 
 for (const name of apiFiles) {
   try {
