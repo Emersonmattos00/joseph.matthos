@@ -848,20 +848,8 @@ function setupMediaSessionHandlers() {
        updatePositionState();
      }
    }],
-   ['stop', () => requestPause()],
-   // MS-02: ❤️ da notificação (quando o Chrome expõe as ações de like)
-   // curtir/descurtir a faixa atual usando a mesma mecânica do botão.
-   ['likethumbsup', () => toggleLikeCurrent(true)],
-   ['likethumbsdown', () => toggleLikeCurrent(false)]
+   ['stop', () => requestPause()]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
-}
-// Like pela notificação: mesma mecânica do botão de curtir (jm_like_<id>).
-function toggleLikeCurrent(force) {
-  if (!currentTrackId) return;
-  const key = `jm_like_${currentTrackId}`;
-  const lk = getLikeState(key);
-  const next = typeof force === 'boolean' ? force : !lk;
-  if (setLikeState(key, next)) { syncLikeUI(currentTrackId, next); }
 }
 
 // MS-01: espelha a posição real do áudio para a notificação do sistema
@@ -909,9 +897,6 @@ function showPlayerLoadError(err) {
 
 function updatePlayerUI(meta) {
   if (!meta) return;
-  // MS-02 (06/12/2026): a aba do navegador e a notificação mostram
-  // "Faixa — Joseph Matthos" em vez do estático "Tocando — Joseph Matthos".
-  document.title = `${meta.title || 'Faixa'} — Joseph Matthos`;
   const c = normalizeCoverUrl(meta.coverUrl);
   if (els.title) els.title.textContent = meta.title;
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
@@ -1091,7 +1076,7 @@ function attachPlaybackListeners(a) {
   });
   a.addEventListener('ended', () => { if (a === currentAudio) window.playerNext(true); });
   a.addEventListener('waiting', () => { if (a === currentAudio) setBuffering(true); });
-  a.addEventListener('playing', () => { if (a === currentAudio) { setBuffering(false); radioSkipStreak = 0; } });
+  a.addEventListener('playing', () => { if (a === currentAudio) setBuffering(false); });
   a.addEventListener('canplay', () => { if (a === currentAudio) setBuffering(false); });
   a.addEventListener('stalled', () => { if (a === currentAudio) { console.warn('[player] Stream stalled'); setBuffering(true); } });
   a.addEventListener('error', () => {
@@ -1099,28 +1084,6 @@ function attachPlaybackListeners(a) {
     const code = a.error?.code || 0;
     setBuffering(false);
     if (code === 2) { console.warn('[player] Erro de rede (transitório):', a.error); showToast('Conexão instável.'); return; }
-    // RAD-01 v3: na rádio, faixa sem áudio completo → stream responde 404 →
-    // o áudio dispara MEDIA_ERR_SRC_NOT_SUPPORTED. Pula para OUTRA faixa da
-    // própria rádio em vez de travar (nunca toca prévia). Sem mutar o
-    // contexto/shuffle — só escolhe outra origem e toca.
-    if (radioIsActive() && currentPlaybackContext?.type === 'radio' && Array.isArray(currentPlaybackContext.tracks) && currentPlaybackContext.tracks.length > 1) {
-      radioSkipStreak++;
-      const broken = String(currentTrackId || '');
-      const pool = currentPlaybackContext.tracks.filter(t => String(t.id) !== broken);
-      if (radioSkipStreak >= RADIO_MAX_SKIP_STREAK || !pool.length) {
-        setRadioMode(false);
-        radioTrackTotal = 0;
-        renderRadioTab('idle');
-        showToast('Rádio encerrada: muitas faixas sem áudio completo.');
-        return;
-      }
-      showToast('Faixa sem áudio completo — pulando…');
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (pick?.id) {
-        playTrack(String(pick.id), { contextHint: currentPlaybackContext, navigationToken: ++navigationRequestId });
-      }
-      return;
-    }
     console.warn(`[player] Erro de mídia (code=${code}):`, a.error);
     showToast('Falha na reprodução.');
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
@@ -1598,10 +1561,6 @@ let radioActive = false;
 let radioPlanCache = null; // 'premium' | 'free' | null
 let radioTrackTotal = 0;
 let radioStarting = false;
-// RAD-01 v3: sequência de faixas sem áudio completo puladas sem nenhuma
-// reprodução bem-sucedida entre elas — guarda contra fila inteira quebrada.
-let radioSkipStreak = 0;
-const RADIO_MAX_SKIP_STREAK = 10;
 
 function radioIsActive() {
   if (radioActive) return true;
@@ -1626,26 +1585,6 @@ function fetchRadioPlan() {
     .catch(() => null);
 }
 async function buildRadioTracks() {
-  // RAD-01 v3 (06/12/2026 — deploy parcial detectado em produção): 1ª fonte
-  // é o SERVIDOR — ?radio=1 devolve a fila já filtrada (só faixas com áudio
-  // completo). API velha não tem radioTracks e cai no catálogo abaixo; com
-  // isso o front novo nunca morre com "Nenhuma faixa" só porque o backend
-  // não foi publicado junto.
-  try {
-    const rr = await fetch('/api/public?radio=1');
-    if (rr.ok) {
-      const rj = await rr.json();
-      if (rj?.ok && Array.isArray(rj.radioTracks)) {
-        const covers = rj.covers || {};
-        return rj.radioTracks.map(t => ({
-          ...t,
-          coverUrl: normalizeCoverUrl(covers[t.albumId], '')
-        }));
-      }
-    }
-  } catch (e) {
-    console.warn('[radio] ?radio=1 indisponível — usando o catálogo:', e?.message);
-  }
   const ctrl = createCatalogRequest();
   const res = await fetch('/api/public', { signal: ctrl.signal });
   if (!res.ok) throw new Error('Não foi possível carregar a discografia.');
@@ -1658,13 +1597,7 @@ async function buildRadioTracks() {
     const id = normalizeTrackId(t?.id);
     if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
   }));
-  // RAD-01 v2/v3: com flag (API nova), filtro ESTRITO — só faixa com áudio
-  // completo entra na fila. SEM flag nenhuma (API velha, deploy parcial),
-  // enfileira tudo: o servidor nega a prévia-only com 404 e o player pula
-  // para outra — o assinante premium nunca ouve prévia nos dois cenários.
-  const all = Array.from(map.values());
-  const anyFlag = all.some(t => typeof t.hasFullAudio === 'boolean');
-  return anyFlag ? all.filter(t => t.hasFullAudio === true) : all;
+  return Array.from(map.values());
 }
 function syncRadioControls() {
   const sh = document.getElementById('radioShuffleBtn');
@@ -1702,11 +1635,11 @@ function renderRadioTab(state) {
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) info.textContent = radioTrackTotal
-      ? ``
-      : '';
+      ? `Rádio ativa — ${radioTrackTotal} faixas na fila. Ao terminar, recomeça do início, sem parar.`
+      : 'Rádio ativa — a fila embaralhada continua até você encerrar.';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
-    if (info) info.textContent = '';
+    if (info) info.textContent = 'A rádio toca toda a discografia embaralhada e recomeça sem parar.';
   }
   syncRadioControls();
 }
@@ -1719,7 +1652,7 @@ async function startRadio() {
     if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
     if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
     const tracks = await buildRadioTracks();
-    if (!tracks.length) { showToast('Nenhuma faixa com áudio completo disponível.'); renderRadioTab('idle'); return; }
+    if (!tracks.length) { showToast('Nenhuma faixa publicada disponível.'); renderRadioTab('idle'); return; }
     radioTrackTotal = tracks.length;
     const radioContext = { type: 'radio', id: 'radio-jm', name: 'Rádio Joseph Matthos', tracks };
     const first = tracks[Math.floor(Math.random() * tracks.length)];

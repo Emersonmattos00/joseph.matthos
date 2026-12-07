@@ -448,15 +448,59 @@ async function fetchPublicCatalog() {
   if (!response.ok) {
     // DB-01: inclui o código de erro da API (ex.: [DATABASE_NOT_CONFIGURED])
     // para o console ficar diagnosticável sem acesso aos logs da Vercel.
-    let apiErrorCode = null;
-    try { apiErrorCode = (await response.json())?.error || null; } catch { /* corpo não-JSON */ }
-    throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.${apiErrorCode ? ` [${apiErrorCode}]` : ''}`);
+    // DEPLOY-STALE (07/12/2026 — 3ª rodada "deu ruim"): o backend atual
+    // SEMPRE carimba "build" nas respostas JSON (200 e 500). Resposta de
+    // erro SEM "build" (ou corpo não-JSON, ex.: página FUNCTION_INVOCATION_FAILED
+    // da Vercel) = função ANTIGA em produção. O erro antigo devolvia "error"
+    // como OBJETO — que aparecia como [[object Object]] no console.
+    let apiErrorCode = null;   // string (backend atual) ou objeto (backend antigo)
+    let apiBuild = null;       // carimbo de versão (só no backend atual)
+    let bodyIsJson = false;
+    try {
+      const body = await response.json();
+      bodyIsJson = true;
+      apiErrorCode = body?.error ?? null;
+      apiBuild = body?.build ?? null;
+    } catch { /* corpo não-JSON — típico de página HTML de erro da Vercel */ }
+
+    SITE._backendStale = !apiBuild;
+    if (!apiBuild) {
+      console.warn('[public] Backend em produção está DESATUALIZADO '
+        + '(resposta de erro sem carimbo "build"'
+        + (bodyIsJson ? '' : '; corpo não-JSON — típico de FUNCTION_INVOCATION_FAILED')
+        + '). O código corrigido não foi aplicado: refaça o deploy do PACOTE COMPLETO '
+        + '(api/ + public/ + vercel.json + package.json — veja LEIA-ME).');
+    }
+
+    let codeText = '';
+    if (apiErrorCode != null) {
+      if (typeof apiErrorCode === 'object') {
+        // Backend antigo: "error" é objeto → mostre o JSON real no console
+        // em vez de [[object Object]].
+        try { codeText = ` [${JSON.stringify(apiErrorCode).slice(0, 140)}]`; }
+        catch { codeText = ' [erro-objeto]'; }
+      } else {
+        codeText = ` [${String(apiErrorCode)}]`;
+      }
+    }
+    const err = new Error(`Erro HTTP ${response.status} ao carregar catálogo.${codeText}`);
+    err.backendStale = !apiBuild;
+    err.bodyWasJson = bodyIsJson;
+    throw err;
   }
 
   const json = await response.json();
 
   if (!json || json.ok !== true) {
     throw new Error(json?.error || 'Resposta inválida da API pública.');
+  }
+
+  // DEPLOY-STALE: resposta 200 também tem carimbo no backend atual. Sem ele,
+  // o catálogo pode até renderizar, mas com código/API antigos em produção.
+  SITE._backendStale = !json.build;
+  if (!json.build) {
+    console.warn('[public] Backend antigo detectado (resposta 200 sem "build") '
+      + '— refaça o deploy do pacote completo para atualizar as funções da API.');
   }
 
   // CAT-03: albumsError=true significa que a consulta de álbuns falhou
@@ -1047,6 +1091,11 @@ function renderSpotifySections() {
       lancamentosEl.innerHTML = SITE._catalogError
         ? '<div class="catalog-error-box">'
           + '<p>Catálogo temporariamente indisponível (falha ao consultar o servidor).</p>'
+          + (SITE._backendStale
+            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> o servidor respondeu com uma versão ANTIGA do backend '
+              + '(sem carimbo de versão). O deploy do código corrigido não foi aplicado — refaça o deploy do pacote completo '
+              + '(api/ + public/ + vercel.json + package.json) e verifique /api/health.</p>'
+            : '')
           + '<p class="catalog-error-hint">Tentando reconectar automaticamente… ou clique abaixo.</p>'
           + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button>'
           + '</div>'
@@ -1086,6 +1135,9 @@ function renderSpotifySections() {
     if (sortedAlbums.length === 0) {
       albunsRecentesEl.innerHTML = SITE._catalogError
         ? '<div class="catalog-error-box"><p>Catálogo temporariamente indisponível.</p>'
+          + (SITE._backendStale
+            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> backend ANTIGO em produção — refaça o deploy do pacote completo (veja /api/health).</p>'
+            : '')
           + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button></div>'
         : '<p style="color:white; text-align:center;">Nenhum álbum publicado ainda.</p>';
 
