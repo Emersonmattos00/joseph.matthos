@@ -851,7 +851,7 @@ function renderArtistHero() {
     // AUDIT 06/12/2026: era fixado em pub-…r2.dev (CDN legado) — o avatar é
     // asset local do site; URL relativa funciona em qualquer domínio/CDN
     // (josephmatthos.com.br, Render, localhost) sem dependência de bucket.
-    const imageUrl = 'assets/img/avatarjm.webp';
+    const imageUrl = 'assets/img/avatar.webp';
     const safe = safeMediaUrl(imageUrl);
 
     if (safe) {
