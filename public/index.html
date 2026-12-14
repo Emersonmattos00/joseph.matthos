@@ -504,8 +504,19 @@
   </div>
 
   <div id="adminDashboard" class="admin-layout" style="display:none;">
-    <aside class="admin-sidebar">
-      <div class="brand"><h2>Painel</h2><p>Joseph Matthos</p></div>
+    <!-- Overlay (fecha o menu ao clicar fora no mobile) -->
+    <div class="admin-sidebar-overlay" id="adminSidebarOverlay"></div>
+
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="brand">
+        <h2>Painel</h2>
+        <p>Joseph Matthos</p>
+        <!-- Botão fechar (mobile) -->
+        <button class="admin-sidebar-close" id="adminSidebarClose" type="button" aria-label="Fechar menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
       <nav class="admin-nav" aria-label="Navegação do painel">
         <button class="active" data-tab="dashboard" aria-label="Dashboard">
           <span class="ico" aria-hidden="true">
@@ -644,7 +655,8 @@
           Backup
         </button>
       </nav>
-      <div style="padding:1.5rem;margin-top:1rem;border-top:1px solid var(--border);">
+
+      <div class="admin-sidebar-footer">
         <button class="btn btn-outline btn-sm btn-block" id="adminViewSite">👁 Ver site</button>
         <button class="btn btn-ghost btn-sm btn-block" id="adminLogout" style="margin-top:0.5rem;">Sair</button>
       </div>
@@ -652,6 +664,14 @@
 
     <main class="admin-main">
       <div class="admin-topbar">
+        <!-- Botão hambúrguer (mobile) -->
+        <button class="admin-menu-toggle" id="adminMenuToggle" type="button" aria-label="Abrir menu" aria-controls="adminSidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
         <h1 id="adminTabTitle">Dashboard</h1>
         <div class="actions">
           <button class="btn btn-outline btn-sm" id="adminResetBtn">↺ Restaurar padrão</button>
@@ -856,6 +876,56 @@
         loadAdmin();
       }
     });
+  })();
+</script>
+
+<!-- ─── Admin sidebar drawer (mobile) ─── -->
+<script>
+  (function initAdminSidebarDrawer() {
+    function ready() {
+      const sidebar = document.getElementById('adminSidebar');
+      const overlay = document.getElementById('adminSidebarOverlay');
+      const toggle = document.getElementById('adminMenuToggle');
+      const closeBtn = document.getElementById('adminSidebarClose');
+      if (!sidebar || !overlay || !toggle) return;
+
+      function openMenu() {
+        sidebar.classList.add('is-open');
+        overlay.classList.add('is-open');
+        toggle.setAttribute('aria-expanded', 'true');
+        document.body.classList.add('admin-menu-open');
+      }
+      function closeMenu() {
+        sidebar.classList.remove('is-open');
+        overlay.classList.remove('is-open');
+        toggle.setAttribute('aria-expanded', 'false');
+        document.body.classList.remove('admin-menu-open');
+      }
+      function toggleMenu() {
+        if (sidebar.classList.contains('is-open')) closeMenu();
+        else openMenu();
+      }
+
+      toggle.addEventListener('click', toggleMenu);
+      overlay.addEventListener('click', closeMenu);
+      closeBtn?.addEventListener('click', closeMenu);
+
+      sidebar.querySelectorAll('.admin-nav button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (window.matchMedia('(max-width: 900px)').matches) closeMenu();
+        });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMenu();
+      });
+
+      window.addEventListener('resize', () => {
+        if (window.innerWidth > 900) closeMenu();
+      });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+    else ready();
   })();
 </script>
 </body>
