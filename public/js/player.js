@@ -1,4 +1,4 @@
-// js/player.js — v34.0 (PMP-01: miniplayer do painel no player)
+// js/player.js — v34.1 (LYR-01 + STREAM-FIX + RÁDIO-PREVIEW-BLOCK)
 'use strict';
 
 // PMP-01: a pílula amp-* é montada por este módulo irmão — vista do motor,
@@ -1029,7 +1029,22 @@ function attachPlaybackListeners(a) {
     try { updateProgressUI(); } catch (e) { console.warn(e); }
     syncMediaSessionState(); // MS-01: notificação vira "pausado" + posição
   });
-  a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); updatePositionState(); } });
+  // RÁDIO-PREVIEW-BLOCK: no contexto rádio, duração <= 35s indica prévia
+  // (access_token expirado → /api/stream caiu em preview). Pausa e avisa.
+  a.addEventListener('loadedmetadata', () => {
+    if (a !== currentAudio) return;
+    const isRadio = currentPlaybackContext?.type === 'radio';
+    if (isRadio && Number.isFinite(a.duration) && a.duration > 0 && a.duration <= 35) {
+      try { a.pause(); } catch {}
+      showToast('Rádio disponível apenas para assinantes Premium.');
+      setRadioMode(false);
+      renderRadioTab('premium');
+      return;
+    }
+    if (els.duration) els.duration.textContent = formatTime(a.duration);
+    updateProgressUI();
+    updatePositionState();
+  });
   a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); try { syncLyricsHighlight(); } catch (e) { console.warn(e); } } }); // MS-01 + LYR-01
   a.addEventListener('ratechange', () => { if (a === currentAudio) updatePositionState(); }); // MS-01
   a.addEventListener('timeupdate', () => { // LYR-01: mantém a letra sincronizada com a reprodução
@@ -1055,26 +1070,8 @@ function attachPlaybackListeners(a) {
 
 // ─── FASE 1: PREPARE ───
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
-
-      // STREAM-FIX: renova o access_token (TTL 15m) antes de pedir o áudio.
-    // Sem isso, o /api/stream cai em preview quando o JWT expira.
-    try {
-      const refreshRes = await fetch('/api/auth?action=refresh', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!refreshRes.ok) {
-        console.debug('[player] refresh falhou:', refreshRes.status);
-      }
-    } catch (e) {
-      console.warn('[player] falha ao renovar sessão:', e);
-    }
-
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    createdAudio = new Audio();
-    createdAudio.preload = 'auto';
-  
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  let createdAudio = null;
   // P-06 (auditoria 04/12/2026): em caso de falha, a meta já buscada é
   // anexada ao erro para que a UI mostre o título real em vez de ficar
   // presa em "Carregando faixa...".
@@ -1156,6 +1153,22 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
           throw new AlbumError(`Falha ao buscar álbum: ${e.message || 'erro de rede'}`, 'network');
         }
       }
+    }
+
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    // STREAM-FIX: renova o access_token (TTL 15m) antes de pedir o áudio.
+    // Sem isso, o /api/stream cai em preview quando o JWT expira.
+    try {
+      const refreshRes = await fetch('/api/auth?action=refresh', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!refreshRes.ok) {
+        console.debug('[player] refresh falhou:', refreshRes.status);
+      }
+    } catch (e) {
+      console.warn('[player] falha ao renovar sessão:', e);
     }
 
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1393,11 +1406,6 @@ async function playTrack(trackId, options = {}) {
 window.playerPlay = () => requestTogglePlay();
 
 // ─── PMP-01: ponte de estado para o miniplayer público (js/miniplayer.js) ───
-// A pílula é uma VISTA do motor: lê o estado por getters e aciona os mesmos
-// controles públicos (playerPlay/playerNext/toggleShuffle/...). Ela NÃO tem
-// <audio> próprio — o elemento troca a cada faixa (commitTrack) e a ponte
-// devolve sempre o atual. applyAudioDefaults é preenchido pela pílula no
-// init e aplicado pelo prepareTrack a cada novo Audio().
 window.JMPlayerBridge = {
   getAudio: () => currentAudio,
   getMeta: () => currentTrackMeta,
@@ -1555,10 +1563,6 @@ function syncShuffleRepeatButtons() {
 }
 
 // ─── RÁDIO (aba dedicada) ───
-// A rádio é um modo sobre o motor do player: o contexto de reprodução
-// passa a ser a discografia inteira com shuffle ligado e repeat 'all' —
-// a fila embaralhada recomeça sozinha e nunca para. Os controles da aba
-// espelham os da aba player (mesmo áudio, mesmos next/prev).
 const RADIO_ACTIVE_KEY = 'radio_active';
 let radioActive = false;
 let radioPlanCache = null; // 'premium' | 'free' | null
@@ -1594,8 +1598,6 @@ async function buildRadioTracks() {
   const data = await res.json();
   if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
   const map = new Map();
-  // A API não projeta capa por faixa (só por álbum), então cada faixa recebe
-  // a capa do SEU álbum de origem — o mesmo padrão usado nas playlists.
   data.albums.forEach(al => (Array.isArray(al?.tracks) ? al.tracks : []).forEach(t => {
     const id = normalizeTrackId(t?.id);
     if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
@@ -1653,7 +1655,7 @@ async function startRadio() {
     renderRadioTab('loading');
     const plan = await fetchRadioPlan();
     if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
-    if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
+    if (plan !== 'premium') { renderRadioTab('idle'); return; }
     const tracks = await buildRadioTracks();
     if (!tracks.length) { showToast('Nenhuma faixa publicada disponível.'); renderRadioTab('idle'); return; }
     radioTrackTotal = tracks.length;
@@ -1686,16 +1688,8 @@ function stopRadio() {
   showToast('Rádio encerrada.');
 }
 
-
 // ═════════════════════════════════════════════════════════════
 // CHECKOUT DENTRO DO PLAYER — Alugar e Assinar
-// ------------------------------------------------------------
-// Antes estes botões apenas redirecionavam para o index
-// ('/?rent=...' e '/#planos'); agora abrem os modais aqui mesmo.
-// O checkout usa a mesma API do site: POST /api/payments
-// (?type=rental | ?type=subscription). Se o usuário não estiver
-// logado, aí sim redirecionamos ao index para o login
-// ('/?rent=<id>' ou '/#planos' — ambos tratados pelo site.js).
 // ═════════════════════════════════════════════════════════════
 
 let _playerCatalog = null;
@@ -1756,10 +1750,6 @@ function planKindFromName(name, planId) {
   return planId === 'premium' || planId === 'anual' ? planId : null;
 }
 
-// M-1 (auditoria 03/12/2026): replica a idempotência do site.js — uma chave
-// por tentativa (fingerprint usuário+item+plano, TTL 15 min em sessionStorage)
-// evita criar um SEGUNDO pedido PENDING quando o fetch falha e o usuário
-// reenvia o clique.
 function getCheckoutAttemptKeyPlayer(scope, fingerprint) {
   const storageKey = `jm:checkout:${scope}:${fingerprint}`;
   const now = Date.now();
@@ -1795,13 +1785,11 @@ function buildPriceMapFromCatalog(catalog) {
   return priceById;
 }
 
-// ── MODAL DE PLANOS (botão "Assinar" do header) ──
 async function openPlansModalPlayer() {
   const overlay = document.getElementById('plansModalPlayer');
   const grid = document.getElementById('plansGridPlayer');
   const note = document.getElementById('plansModalPlayerNote');
   if (!overlay || !grid) {
-    // Fallback raro: markup ausente → comportamento antigo (site trata #planos).
     try { window.location.href = '/#planos'; } catch {}
     return;
   }
@@ -1818,7 +1806,7 @@ async function openPlansModalPlayer() {
     }
     return;
   }
-  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
+  if (!overlay.classList.contains('open')) return;
   if (note) note.style.display = user ? 'none' : 'block';
   const priceById = buildPriceMapFromCatalog(catalog);
   const cardDefs = (catalog.content && catalog.content.planos && Array.isArray(catalog.content.planos.plans))
@@ -1853,19 +1841,12 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
     }
     info = info || {};
     const planKind = info.kind || (def.id === 'premium' || def.id === 'anual' ? def.id : null);
-    // M-6 (auditoria 03/12/2026): a API devolve intervalUnit — o campo
-    // "interval" não existe; sem isso, planos com nome neutro ficavam sem
-    // sufixo "/mês"/"/ano".
     const intervalUnit = info.intervalUnit || info.interval;
     const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
     const planKindResolved = planKind || kindFromInterval;
     const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
     const cents = Number(info.priceCents) || 0;
     const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
-    // AUD-02 (05/12/2026 — "preços por faixa incoerentes"): sem preço carregado
-    // o player mostrava "R$ 0" enquanto o index mostra "—" (CAT-07). Mesmo
-    // plano, duas telas, dois valores. Paridade: plano pago sem preço → "—"
-    // (e o botão já vira "Pagamento indisponível"); plano free → "Grátis".
     const priceText = cents > 0 ? formatBRL(cents / 100) : (isPaid ? '—' : 'Grátis');
     const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
@@ -1895,7 +1876,6 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
       const mode = btn.dataset.playerPlanMode;
       const pid = btn.dataset.playerPlan;
       if (mode === 'free') {
-        // Cadastro/login acontecem no site; lá mesmo o modal de planos abre.
         showToast('Crie sua conta no site — abrindo…');
         try { window.location.href = '/#planos'; } catch {}
         return;
@@ -1907,8 +1887,6 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
 
 async function subscribeFromPlayer(planId) {
   if (_subInFlight) return;
-  // AUD-03 (05/12/2026 — delays): usuário e catálogo são independentes —
-  // buscados em paralelo (eram 2 roundtrips em série antes do checkout).
   const [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog().catch(() => null)]);
   if (!user) {
     showToast('Entre na sua conta para assinar.');
@@ -1928,7 +1906,6 @@ async function subscribeFromPlayer(planId) {
   if (planInfo && planInfo.available === false) { showToast('Pagamento indisponível para este plano.'); return; }
   const planKind = planInfo ? planKindFromName(planInfo.name, planInfo.id) : (planId === 'premium' || planId === 'anual' ? planId : null);
   if (user.plan === backendPlanId || (planKind && user.plan === planKind)) { showToast('Você já tem uma assinatura ativa.'); return; }
-  // M-1: chave de idempotência por tentativa (usuário+plano).
   const subFingerprint = `${user.id || user.email || 'user'}:${backendPlanId}`;
   const idempotencyKey = getCheckoutAttemptKeyPlayer('subscription', subFingerprint);
   _subInFlight = true;
@@ -1957,15 +1934,12 @@ async function subscribeFromPlayer(planId) {
     window.location.assign(data.checkoutUrl);
   } catch (err) {
     console.error('[player] subscribe:', err);
-    // Mantém a chave em falha de rede: a próxima tentativa pode recuperar
-    // o checkout caso o servidor tenha concluído a criação.
     showToast('Gateway de pagamento indisponível.');
   } finally {
     _subInFlight = false;
   }
 }
 
-// Botão "Assinar" do header (player.html chama via onclick).
 window.abrirModalAssinatura = () => {
   try { openPlansModalPlayer(); }
   catch (e) {
@@ -1974,13 +1948,11 @@ window.abrirModalAssinatura = () => {
   }
 };
 
-// ── MODAL DE ALUGUEL (menu ⋮ → "Alugar Faixa") ──
 async function openRentModalForTrack(trackOrId) {
   const trackId = normalizeTrackId(typeof trackOrId === 'object' && trackOrId !== null ? trackOrId.id : trackOrId);
   if (!trackId) { showToast('Selecione uma faixa para alugar.'); return; }
   const overlay = document.getElementById('rentModalPlayer');
   if (!overlay) {
-    // Fallback raro: markup ausente → deep-link tratado pelo site.js.
     try { window.location.href = `/?rent=${encodeURIComponent(trackId)}`; } catch {}
     return;
   }
@@ -1992,9 +1964,6 @@ async function openRentModalForTrack(trackOrId) {
   _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
   let meta = null;
   try {
-    // AUD-04 (05/12/2026 — delays): faixa, usuário e catálogo são independentes
-    // — buscados em paralelo (eram 3 roundtrips em série; com Neon frio isso
-    // significava segundos de "Carregando opções de aluguel…").
     const [trackRes, user, catalog] = await Promise.all([
       fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' }),
       getPlayerUser(),
@@ -2003,7 +1972,7 @@ async function openRentModalForTrack(trackOrId) {
     if (!trackRes.ok) throw new Error('Não foi possível carregar a faixa.');
     meta = await trackRes.json();
     if (!meta || !meta.ok || !meta.id) throw new Error((meta && meta.error) || 'Faixa indisponível.');
-    if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
+    if (!overlay.classList.contains('open')) return;
     if (user && ['premium', 'anual'].includes(user.plan)) {
       closePlayerModalOverlay(overlay);
       showToast('Você já é Premium — ouça sem alugar.');
@@ -2102,7 +2071,6 @@ async function confirmRentFromPlayer() {
   const plans = kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
   const selected = plans.find((p) => p.id === _rentState.planId);
   if (!selected) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
-  // M-1: chave de idempotência por tentativa (usuário+item+plano).
   const rentFingerprint = `${user.id || user.email || 'user'}:${t.albumId || 'no-album'}:${kind}:${t.trackNumber ?? 'album'}:${selected.id}`;
   const idempotencyKey = getCheckoutAttemptKeyPlayer('rental', rentFingerprint);
   _rentState.inFlight = true;
@@ -2319,8 +2287,6 @@ async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
-  // PMP-01: monta a pílula antes de qualquer switchTab/commitTrack —
-  // ambos escrevem style.display no #miniPlayer.
   try { initPublicMiniPlayer(); } catch (e) { console.warn('[player] miniplayer público:', e); }
 
   els.playBtn?.addEventListener('click', window.playerPlay);
@@ -2348,7 +2314,6 @@ async function bootPlayer() {
     else { try { document.exitFullscreen().catch(e => console.warn(e)); } catch (e) {} }
   });
 
-  // ─── Controles da aba Rádio (espelham os da aba player) ───
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
     if (!radioIsActive() && (!currentAudio || !currentAudio.src)) { startRadio(); return; }
     requestTogglePlay();
@@ -2392,7 +2357,6 @@ async function bootPlayer() {
     const result = await playTrack(trackId, { contextHint: null });
     if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, trackId);
   } else if (params.get('radio') === 'true' || radioIsActive()) {
-    // Rádio: aba dedicada, fila embaralhada da discografia inteira.
     switchTab('radio');
     await startRadio();
   } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
