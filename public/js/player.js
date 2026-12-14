@@ -1055,8 +1055,26 @@ function attachPlaybackListeners(a) {
 
 // ─── FASE 1: PREPARE ───
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  let createdAudio = null;
+
+      // STREAM-FIX: renova o access_token (TTL 15m) antes de pedir o áudio.
+    // Sem isso, o /api/stream cai em preview quando o JWT expira.
+    try {
+      const refreshRes = await fetch('/api/auth?action=refresh', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!refreshRes.ok) {
+        console.debug('[player] refresh falhou:', refreshRes.status);
+      }
+    } catch (e) {
+      console.warn('[player] falha ao renovar sessão:', e);
+    }
+
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    createdAudio = new Audio();
+    createdAudio.preload = 'auto';
+  
   // P-06 (auditoria 04/12/2026): em caso de falha, a meta já buscada é
   // anexada ao erro para que a UI mostre o título real em vez de ficar
   // presa em "Carregando faixa...".
