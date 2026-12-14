@@ -883,6 +883,15 @@ function updatePlayerUI(meta) {
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   if (els.cover) els.cover.src = c;
   if (els.container) els.container.style.setProperty('--player-bg', `url('${c}')`);
+
+  // ─── TÍTULO DA ABA DO NAVEGADOR: nome da música ───
+  try {
+    document.title = meta.title
+      ? `${meta.title} — Joseph Matthos`
+      : 'Joseph Matthos';
+  } catch (e) { console.warn('[player] document.title:', e); }
+  // ─────────────────────────────────────────────────
+
   // Espelho na aba Rádio (mesma faixa, cara de player).
   const radioCoverEl = document.getElementById('radioCover');
   if (radioCoverEl) radioCoverEl.src = c;
@@ -1635,14 +1644,14 @@ function renderRadioTab(state) {
     if (info) info.textContent = 'Embaralhando toda a discografia…';
     return;
   }
-  if (state ? state === 'active' : radioIsActive()) {
+    if (state ? state === 'active' : radioIsActive()) {
     actions.innerHTML =
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
     if (info) { info.textContent = ''; info.style.display = 'none'; }
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
-    if (info) info.textContent = '';
+    if (info) { info.textContent = ''; info.style.display = ''; }
   }
   syncRadioControls();
 }
