@@ -1,8 +1,9 @@
 /* ============================================================
-   ADMIN.CSS — Estilos dedicados ao Painel Administrativo (v10.5)
+   ADMIN.CSS — Estilos dedicados ao Painel Administrativo (v10.5.1)
    v10.4: MP-03 player de teste (sp-player) removido — só a pílula
    .amp-* (MP-02, estilo Spotify) resta no painel.
    v10.5: sidebar + drawer mobile consolidados (sem duplicata).
+   v10.5.1: breakpoint 768px + .admin-main flex: 1 no desktop.
    ============================================================ */
 
 #adminSite {
@@ -43,7 +44,7 @@
 /* ─── Área Principal ────────────────────────────────────── */
 .admin-main {
   padding: 2rem 3rem;
-  padding-bottom: 110px; /* espaço para a pílula do miniplayer */
+  padding-bottom: 110px;
   background: linear-gradient(135deg, rgba(11,10,12,0.95), rgba(11,10,12,0.8));
   overflow-y: auto;
   height: 100vh;
@@ -857,7 +858,6 @@
   .users-pagination__btn { transition: none; }
 }
 
-/* UP-02: toggle de anonimizados + badge */
 .users-anon-toggle {
   display: inline-flex;
   align-items: center;
@@ -1356,8 +1356,14 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   display: none;
 }
 
-/* ─── Mobile (≤ 900px): sidebar vira drawer ─── */
-@media (max-width: 900px) {
+/* Main ocupa o espaço restante no desktop */
+.admin-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ─── Mobile (≤ 768px): sidebar vira drawer ─── */
+@media (max-width: 768px) {
   .admin-layout {
     display: block;
   }
