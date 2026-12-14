@@ -1490,3 +1490,20 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
     overflow: hidden;
   }
 }
+
+@media (max-width: 900px) {
+  .admin-sidebar {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: 280px; max-width: 85vw;
+    transform: translateX(-100%);
+    transition: transform .25s ease;
+    z-index: 1000;
+  }
+  .admin-sidebar.is-open { transform: translateX(0); }
+  .admin-sidebar-overlay { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 900; }
+  .admin-sidebar-overlay.is-open { opacity: 1; pointer-events: auto; }
+  .admin-menu-toggle { display: inline-flex; ... }
+  .admin-sidebar-close { display: inline-flex; ... }
+  body.admin-menu-open { overflow: hidden; }
+}
