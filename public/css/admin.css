@@ -1309,25 +1309,32 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Sidebar */
+/* ─── Sidebar: desktop (fixa à esquerda) ─── */
+.admin-layout {
+  display: flex;
+  min-height: 100vh;
+}
 .admin-sidebar {
   width: 260px;
+  flex-shrink: 0;
   background: #0b0a0c;
   border-right: 1px solid rgba(255,255,255,0.08);
   padding: 1.5rem 1rem;
   display: flex;
   flex-direction: column;
+  position: relative;
+  z-index: 100;
 }
 
-/* Navegação em coluna */
+/* Menu vertical (ícones + texto alinhados) */
 .admin-nav {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-top: 1.5rem;
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
-
-/* Botões do menu */
 .admin-nav button {
   display: flex;
   align-items: center;
@@ -1342,22 +1349,17 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background .15s, color .15s;
 }
-
 .admin-nav button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255,255,255,0.06);
   color: #fff;
 }
-
-/* Estado ativo (estilo Spotify: fundo sutil + texto branco) */
 .admin-nav button.active {
-  background: rgba(212, 175, 55, 0.12); /* dourado suave */
+  background: rgba(212,175,55,0.12);
   color: #fff;
   font-weight: 600;
 }
-
-/* Ícones */
 .admin-nav button .ico {
   display: inline-flex;
   align-items: center;
@@ -1365,10 +1367,126 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   width: 20px;
   height: 20px;
   color: #888;
-  transition: color 0.15s;
+  transition: color .15s;
+  flex-shrink: 0;
 }
-
 .admin-nav button:hover .ico,
 .admin-nav button.active .ico {
-  color: #d4af37; /* dourado no hover/ativo */
+  color: #d4af37;
+}
+
+/* Footer da sidebar */
+.admin-sidebar-footer {
+  padding: 1.5rem 0 0;
+  margin-top: 1rem;
+  border-top: 1px solid rgba(255,255,255,0.08);
+}
+
+/* Botão hambúrguer e X: escondidos no desktop */
+.admin-menu-toggle,
+.admin-sidebar-close {
+  display: none;
+}
+
+/* Overlay: escondido no desktop */
+.admin-sidebar-overlay {
+  display: none;
+}
+
+/* ─── Mobile (≤ 900px): sidebar vira drawer ─── */
+@media (max-width: 900px) {
+  .admin-layout {
+    display: block; /* main ocupa largura total */
+  }
+  .admin-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 280px;
+    max-width: 85vw;
+    transform: translateX(-100%);
+    transition: transform .25s ease;
+    z-index: 1000;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.6);
+    overflow-y: auto;
+  }
+  .admin-sidebar.is-open {
+    transform: translateX(0);
+  }
+  /* Overlay escuro quando o menu está aberto */
+  .admin-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s ease;
+    z-index: 900;
+  }
+  .admin-sidebar-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  /* Botão hambúrguer visível */
+  .admin-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.15);
+    color: #fff;
+    border-radius: 8px;
+    width: 40px;
+    height: 40px;
+    margin-right: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  /* Botão X dentro da sidebar */
+  .admin-sidebar-close {
+    display: inline-flex;
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    background: transparent;
+    border: none;
+    color: #fff;
+    width: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .admin-sidebar-close:hover {
+    background: rgba(255,255,255,0.08);
+  }
+  /* Topbar no mobile: hambúrguer + título + ações */
+  .admin-topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .admin-topbar h1 {
+    flex: 1 1 auto;
+    font-size: 1.2rem;
+    margin: 0;
+  }
+  .admin-topbar .actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  /* Main ocupa 100% da largura */
+  .admin-main {
+    width: 100%;
+    padding: 1rem;
+  }
+  /* Bloqueia scroll do body quando o menu está aberto */
+  body.admin-menu-open {
+    overflow: hidden;
+  }
 }
