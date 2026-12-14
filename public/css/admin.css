@@ -1,4 +1,4 @@
-/* ============================================================
+6/* ============================================================
    ADMIN.CSS — Estilos dedicados ao Painel Administrativo (v10.5.1)
    v10.4: MP-03 player de teste (sp-player) removido — só a pílula
    .amp-* (MP-02, estilo Spotify) resta no painel.
@@ -1452,4 +1452,164 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   body.admin-menu-open {
     overflow: hidden;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FIX v10.5.1 — sidebar + drawer mobile (sobrescreve o antigo)
+   ═══════════════════════════════════════════════════════════ */
+
+/* Remove qualquer resquício de flex em linha na nav/sidebar */
+.admin-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  flex-shrink: 0;
+  padding: 1.5rem 1rem;
+  background: #0b0a0c;
+  border-right: 1px solid rgba(255,255,255,0.08);
+}
+.admin-nav {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 1.5rem;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.admin-nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  border-left: none;
+  color: #a7a7a7;
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.admin-nav button:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.admin-nav button.active {
+  background: rgba(212,175,55,0.12);
+  color: #fff;
+  font-weight: 600;
+}
+.admin-nav button .ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: #888;
+}
+.admin-nav button:hover .ico,
+.admin-nav button.active .ico { color: #d4af37; }
+
+/* Footer da sidebar */
+.admin-sidebar-footer {
+  padding: 1.5rem 0 0;
+  margin-top: 1rem;
+  border-top: 1px solid rgba(255,255,255,0.08);
+  flex-shrink: 0;
+}
+
+/* Esconde X e hambúrguer no desktop */
+.admin-menu-toggle,
+.admin-sidebar-close { display: none; }
+.admin-sidebar-overlay { display: none; }
+
+/* Main ocupa o resto no desktop */
+.admin-layout { display: flex; min-height: 100vh; }
+.admin-main { flex: 1 1 auto; min-width: 0; }
+
+/* ─── Mobile ≤ 768px: drawer ─── */
+@media (max-width: 768px) {
+  .admin-layout { display: block; }
+
+  .admin-sidebar {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: 280px;
+    max-width: 85vw;
+    transform: translateX(-100%);
+    transition: transform .25s ease;
+    z-index: 1000;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.6);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .admin-sidebar.is-open { transform: translateX(0); }
+
+  .admin-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s ease;
+    z-index: 900;
+  }
+  .admin-sidebar-overlay.is-open { opacity: 1; pointer-events: auto; }
+
+  .admin-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.15);
+    color: #fff;
+    border-radius: 8px;
+    width: 40px;
+    height: 40px;
+    margin-right: 10px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .admin-sidebar-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    background: transparent;
+    border: none;
+    color: #fff;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 1.2rem;
+  }
+  .admin-sidebar-close:hover { background: rgba(255,255,255,0.08); }
+
+  .admin-topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .admin-topbar h1 {
+    flex: 1 1 auto;
+    font-size: 1.2rem;
+    margin: 0;
+  }
+  .admin-topbar .actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .admin-main { width: 100%; padding: 1rem; }
+  body.admin-menu-open { overflow: hidden; }
 }
