@@ -983,13 +983,25 @@ function renderLyrics(meta) {
   const container = document.getElementById('lyricsContent');
   if (!container) return;
   const lyrics = Array.isArray(meta?.lyrics) ? meta.lyrics : [];
+
+  // Cabeçalho com o nome da música (e artista/álbum) referente à letra
+  const title = meta?.title ? esc(meta.title) : '';
+  const artist = meta?.artist ? esc(meta.artist) : 'Joseph Matthos';
+  const album = meta?.albumTitle ? esc(meta.albumTitle) : '';
+  const header = title
+    ? `<div class="lyrics-header-song">
+         <div class="lyrics-song-title">${title}</div>
+         <div class="lyrics-song-artist">${artist}${album ? ` · ${album}` : ''}</div>
+       </div>`
+    : '';
+
   if (!lyrics.length) {
-    container.innerHTML = '<p class="lyrics-empty">Nenhuma letra cadastrada.</p>';
+    container.innerHTML = `${header}<p class="lyrics-empty">Nenhuma letra cadastrada.</p>`;
     return;
   }
-  container.innerHTML = lyrics.map((line, i) =>
+  container.innerHTML = `${header}${lyrics.map((line, i) =>
     `<button type="button" class="lyric-line" data-lyric-index="${i}" data-lyric-time="${Number(line?.time) || 0}">${esc(line?.text)}</button>`
-  ).join('');
+  ).join('')}`;
   syncLyricsHighlight();
 }
 
