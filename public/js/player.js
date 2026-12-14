@@ -438,6 +438,7 @@ function updateTabState(activeTab) {
   if (name === 'albums') renderAlbumsTab();
   if (name === 'playlists') renderPlaylistsTab();
   if (name === 'radio') renderRadioTab();
+  if (name === 'lyrics') { try { renderLyrics(currentTrackMeta); } catch (e) { console.warn('[lyrics]', e); } } // LYR-01
 }
 tabs.forEach(t => t.addEventListener('click', () => updateTabState(t)));
 function switchTab(name) { const b = document.querySelector(`.mobile-tab[data-tab="${name}"]`); if (b) updateTabState(b); }
@@ -893,6 +894,7 @@ function updatePlayerUI(meta) {
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
 
   updateMediaSessionMetadata(meta);
+  try { renderLyrics(meta); } catch (e) { console.warn('[lyrics]', e); } // LYR-01
 }
 function resetProgressUI() {
   if (els.progressFill) els.progressFill.style.width = '0%';
