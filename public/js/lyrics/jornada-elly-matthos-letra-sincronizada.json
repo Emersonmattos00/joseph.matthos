@@ -1,5 +1,9 @@
 [
  {
+  "text": "♫",
+  "time": 0.0
+ },
+ {
   "text": "A beira da jornada",
   "time": 8.66
  },
@@ -80,7 +84,11 @@
   "time": 69.0
  },
  {
-  "text": "Na beira da sina",
+  "text": "♫",
+  "time": 73.9
+ },
+ {
+  "text": "A beira da sina",
   "time": 85.16
  },
  {
@@ -92,7 +100,7 @@
   "time": 88.88
  },
  {
-  "text": "Na beira da estrada",
+  "text": "A beira da estrada",
   "time": 96.37
  },
  {
@@ -128,6 +136,10 @@
   "time": 123.58
  },
  {
+  "text": "♫",
+  "time": 128.38
+ },
+ {
   "text": "Em meio ao centro, círculo vicioso",
   "time": 140.08
  },
@@ -144,8 +156,16 @@
   "time": 156.9
  },
  {
+  "text": "♫",
+  "time": 161.18
+ },
+ {
   "text": "Hmm, hmm, hmm",
   "time": 167.9
+ },
+ {
+  "text": "♫",
+  "time": 171.36
  },
  {
   "text": "Em meio ao centro, círculo vicioso",
