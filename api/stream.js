@@ -52,12 +52,17 @@
        o teste de aluguel faixa/álbum permanece como caminho extra
        quando a resolução de plano degradar (fail-closed). Admin
        (role ADMIN, operador do produto) recebe completo para QA.
+
+   Corrige (STREAM-FIX — 14/12/2026):
+   S9  access_token expirado (TTL 15m) mas refresh_token válido →
+       401 AUTH_EXPIRED (em vez de cair silenciosamente em prévia).
+       O player chama POST /api/auth?action=refresh e tenta de novo.
    ============================================================ */
 
 const { eq, and, gt, lte, or, isNull } = require('drizzle-orm');
 const { db } = require('./_db');
 const { tracks, rentals } = require('../src/schema.js');
-const { getAuthUser, getPlanForUserDetailed, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
+const { getAuthUser, getRefreshToken, getPlanForUserDetailed, clientIp, ALLOWED_ORIGINS, isDbNotConfiguredError } = require('./_lib');
 const { checkStreamRateLimit } = require('./_cache');
 const {
   getPublicBaseUrl, getFullDeliveryUrl, publicBaseUrlEnvValue
@@ -180,17 +185,20 @@ const __apiHandler = async (req, res) => {
   const explicitFull = ['full', 'download'].includes(String(req.query?.type || '').trim());
 
   let accessLevel = 'preview';
+  let authUser = null;
+  let hasRefreshToken = false;
+
   try {
-    const user = await getAuthUser(req).catch(() => null);
-    if (user) {
-      if (user.role === 'ADMIN') {
+    authUser = await getAuthUser(req).catch(() => null);
+    if (authUser) {
+      if (authUser.role === 'ADMIN') {
         // Operador do produto: QA do catálogo sempre em áudio completo.
         accessLevel = 'full';
       } else {
         // Plano efetivo canônico — mesma fonte do /me e do portão da rádio.
         // Degradação (DB/Redis fora) devolve plan 'free' → cai no teste
         // de aluguel abaixo (fail-closed, sem liberar o catálogo).
-        const planInfo = await getPlanForUserDetailed(user.id).catch(() => null);
+        const planInfo = await getPlanForUserDetailed(authUser.id).catch(() => null);
         if (planInfo && planInfo.degraded === false &&
             (planInfo.plan === 'premium' || planInfo.plan === 'anual')) {
           accessLevel = 'full';
@@ -202,7 +210,7 @@ const __apiHandler = async (req, res) => {
         // (produtos de álbum criam rentals com trackId NULL — sem isto o
         // aluguel de álbum pago nunca liberava o áudio completo).
         const rentalConds = [
-          eq(rentals.userId, user.id),
+          eq(rentals.userId, authUser.id),
           eq(rentals.status, 'ACTIVE'),
           lte(rentals.startsAt, new Date().toISOString()),
           gt(rentals.expiresAt, new Date().toISOString()),
@@ -222,6 +230,17 @@ const __apiHandler = async (req, res) => {
   } catch (authErr) {
     console.error('[stream] falha ao autorizar acesso:', authErr.code || authErr.message);
     // Fail-closed para pedidos explícitos; prévia pública segue disponível.
+  }
+
+  // STREAM-FIX (S9): access_token expirado mas há refresh_token válido →
+  // 401 AUTH_EXPIRED (em vez de cair silenciosamente em prévia).
+  // O player chama POST /api/auth?action=refresh e tenta de novo.
+  if (accessLevel !== 'full' && !authUser) {
+    const rt = getRefreshToken(req);
+    if (rt) {
+      hasRefreshToken = true;
+      return sendError(res, 401, 'AUTH_EXPIRED', 'Sessão expirada. Renove e tente novamente.');
+    }
   }
 
   if (explicitFull && accessLevel !== 'full') {
