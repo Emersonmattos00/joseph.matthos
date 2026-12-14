@@ -1639,7 +1639,7 @@ function renderRadioTab(state) {
     actions.innerHTML =
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
-    if (info) info.textContent = radioTrackTotal
+    if (info) { info.textContent = ''; info.style.display = 'none'; }
       ? ``
       : '';
   } else {
