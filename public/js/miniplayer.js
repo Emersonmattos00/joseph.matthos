@@ -1,41 +1,15 @@
 /* ============================================================
-   js/miniplayer.js — v1.0 (PMP-01)
+   js/miniplayer.js — v1.1 (PMP-01 + LIKE)
    ------------------------------------------------------------
    Miniplayer público do player: a MESMA pílula do painel
-   administrativo (js/admin/miniplayer.js — classes amp-*,
-   ícones estilo Spotify, barra de progresso com thumb, fila
-   expansível, volume) montada no player.html em substituição
-   ao mini-player antigo (coração/compartilhar/anel).
+   administrativo (classes amp-*, ícones estilo Spotify, barra
+   de progresso com thumb, fila expansível, volume) montada no
+   player.html em substituição ao mini-player antigo.
 
-   Diferença fundamental para o painel: aqui o módulo NÃO tem
-   <audio> próprio. O player.js troca o elemento de áudio a cada
-   faixa (snapshot/ownership) e decide o áudio no servidor
-   (/api/stream → prévia ou completo). Esta pílula é uma VISTA
-   do motor: lê estado pela ponte window.JMPlayerBridge e
-   aciona os mesmos controles públicos (playerPlay, playerNext,
-   playerPrev, toggleShuffle, toggleRepeat, tocarMusicaDaLista).
-
-   Regras de visibilidade (mantidas do mini antigo):
-   - aparece quando a aba ativa NÃO é "player" e há faixa carregada
-     (player.js escreve style.display em updateTabState/commitTrack);
-   - ×  = esconde a pílula (a reprodução continua; voltar a
-     navegar entre abas traz a pílula de volta);
-   - clique na capa/título = abre a aba player (equivalente do
-     antigo botão "expandir").
-
-   Badge PRÉVIA/COMPLETO: o servidor entrega o melhor nível
-   autorizado; o cliente deduz pelo tempo (prévias são cortes de
-   30s — gerar-previews.js). Sem referência de duração, o badge
-   fica oculto em vez de afirmar errado.
-
-   Teclado: Espaço = tocar/pausar, ←/→ = ±10s (ignora alvos
-   editáveis e botões/link focalizados — difere do painel, que tem
-   menos conteúdo clicável na página).
-
-   API pública:
-     initPublicMiniPlayer()        — monta a pílula (idempotente)
-     computePreviewBadge(...)      — pura (testada)
-     buildQueueModel(...)          — pura (testada)
+   v1.1: botão de curtir (joinha) no miniplayer — mesmo ícone
+   do player fixo/expandido do index.html. Lê o estado em
+   localStorage ("jm_like_<trackId>") e alterna via player.js
+   (window.playerToggleLike) ou direto no storage.
    ============================================================ */
 
 'use strict';
@@ -43,6 +17,7 @@
 import { safeMediaUrl, formatTime } from './utils.js';
 
 const LS_KEY = 'jmPlayerMiniPrefs';
+const LIKE_PREFIX = 'jm_like_';
 const TICK_MS = 250;
 
 // ─────────────────────────────────────────────────────────────
@@ -104,6 +79,10 @@ const ICONS = {
   </svg>`,
   close: `<svg ${SVG_ATTRS} ${STROKE}>
     <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+  </svg>`,
+  // Joinha (mesmo path do player fixo/expandido do index.html)
+  like: `<svg ${SVG_ATTRS} ${STROKE}>
+    <path d="M11.5 5.9q.4 0 .7.3.3.3.3.7v1q0 .2-.07.4l-1.4 3.4q-.1.24-.36.42-.25.18-.52.18H6.5q-.4 0-.68-.3-.28-.3-.28-.7V6.4q0-.2.08-.37.08-.18.21-.32l2.6-2.63q.3-.3.7-.3.2 0 .4.15.2.15.28.35.1.2.04.45l-.54 2.25zM3.5 12.4q-.4 0-.68-.3-.28-.3-.28-.7V7q0-.4.28-.7.28-.3.68-.3.4 0 .68.3.28.3.28.7v4.4q0 .4-.28.7-.28.3-.68.3"/>
   </svg>`
 };
 
@@ -114,12 +93,6 @@ function setIcon(el, svg) {
 // ─────────────────────────────────────────────────────────────
 // Funções puras (exportadas para teste)
 // ─────────────────────────────────────────────────────────────
-
-/* Badge PRÉVIA/COMPLETO deduzido do tempo: as prévias são cortes
-   de 30s (ffmpeg -t 30), então uma duração ouvida ≥2s menor que a
-   duração oficial da faixa indica prévia. Retorna null quando não
-   há como afirmar (sem duração oficial ou áudio ainda não medido) —
-   o badge fica oculto em vez de mentir. */
 export function computePreviewBadge(durationSeconds, audioDuration) {
   const total = Number(durationSeconds);
   const dur = Number(audioDuration);
@@ -128,11 +101,6 @@ export function computePreviewBadge(durationSeconds, audioDuration) {
   return dur + 2 < total ? 'preview' : 'full';
 }
 
-/* Modelo da fila expansível (ordem real de reprodução):
-   - shuffle desligado → ordem do contexto (álbum/playlist/rádio);
-   - shuffle ligado    → histórico já tocado + próximas da fila
-     embaralhada (mesma semântica de ordem da pílula do painel).
-   Deduplica por id e marca a faixa atual. */
 export function buildQueueModel(options) {
   const { tracks, currentTrackId, shuffle } = options || {};
   const list = Array.isArray(tracks) ? tracks : [];
@@ -169,7 +137,7 @@ export function buildQueueModel(options) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Estado da pílula (sem <audio> próprio — só refs de UI e prefs)
+// Estado da pílula
 // ─────────────────────────────────────────────────────────────
 const PV = {
   mounted: false,
@@ -183,7 +151,8 @@ const PV = {
   playing: null,
   shuffleOn: null,
   repeatMode: null,
-  badgeKey: null
+  badgeKey: null,
+  liked: null
 };
 
 function bridge() {
@@ -191,21 +160,20 @@ function bridge() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Prefs de volume/mudo (localStorage) — reaplicadas a CADA novo
-// elemento <audio>, porque o player cria um Audio() por faixa.
+// Prefs de volume/mudo
 // ─────────────────────────────────────────────────────────────
 function loadPrefs() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
     if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) PV.volume = raw.volume;
     PV.muted = raw.muted === true;
-  } catch { /* prefs corrompidas: usa defaults */ }
+  } catch {}
 }
 
 function savePrefs() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({ volume: PV.volume, muted: PV.muted }));
-  } catch { /* storage indisponível: ignora */ }
+  } catch {}
 }
 
 function applyAudioPrefs(audio) {
@@ -213,11 +181,33 @@ function applyAudioPrefs(audio) {
   try {
     audio.volume = PV.muted ? 0 : PV.volume;
     audio.muted = PV.muted;
-  } catch { /* elemento sem fonte */ }
+  } catch {}
 }
 
 // ─────────────────────────────────────────────────────────────
-// Montagem (estrutura idêntica à pílula do painel)
+// Curtir (joinha) — lê/grava localStorage "jm_like_<trackId>"
+// ─────────────────────────────────────────────────────────────
+function readLike(trackId) {
+  if (!trackId) return false;
+  try { return localStorage.getItem(LIKE_PREFIX + trackId) === '1'; } catch { return false; }
+}
+function writeLike(trackId, liked) {
+  if (!trackId) return;
+  try { localStorage.setItem(LIKE_PREFIX + trackId, liked ? '1' : '0'); } catch {}
+}
+function toggleLike() {
+  const id = PV.lastTrackId;
+  if (!id) return;
+  const next = !readLike(id);
+  writeLike(id, next);
+  PV.liked = next;
+  paintLike();
+  // Opcional: notificar o player.js se ele tiver um hook
+  try { window.dispatchEvent(new CustomEvent('jm:like-change', { detail: { trackId: id, liked: next } })); } catch {}
+}
+
+// ─────────────────────────────────────────────────────────────
+// Montagem
 // ─────────────────────────────────────────────────────────────
 export function initPublicMiniPlayer() {
   if (PV.mounted || typeof document === 'undefined') return;
@@ -228,7 +218,7 @@ export function initPublicMiniPlayer() {
   const root = document.createElement('div');
   root.className = 'amp-root';
   root.id = 'miniPlayer';
-  root.style.display = 'none'; // updateTabState/commitTrack controlam a visibilidade
+  root.style.display = 'none';
   root.setAttribute('role', 'region');
   root.setAttribute('aria-label', 'Mini-player');
   root.innerHTML = `
@@ -253,6 +243,7 @@ export function initPublicMiniPlayer() {
           </span>
         </div>
       </div>
+      <button class="amp-btn amp-btn--icon" data-amp="like" type="button" title="Curtir" aria-label="Curtir" aria-pressed="false"></button>
       <span class="amp-time" data-amp="time">0:00</span>
       <button class="amp-btn amp-btn--icon" data-amp="queue" type="button" title="Fila" aria-label="Fila de faixas"></button>
       <div class="amp-vol" data-amp="volwrap">
@@ -282,6 +273,7 @@ export function initPublicMiniPlayer() {
     album: root.querySelector('[data-amp="album"]'),
     badge: root.querySelector('[data-amp="badge"]'),
     cover: root.querySelector('[data-amp="cover"]'),
+    like: root.querySelector('[data-amp="like"]'),
     time: root.querySelector('[data-amp="time"]'),
     queueBtn: root.querySelector('[data-amp="queue"]'),
     queuePanel: root.querySelector('[data-amp="queuePanel"]'),
@@ -300,15 +292,14 @@ export function initPublicMiniPlayer() {
   setIcon(PV.ui.close, ICONS.close);
   setIcon(PV.ui.play, ICONS.play);
   setIcon(PV.ui.repeat, ICONS.repeat);
+  setIcon(PV.ui.like, ICONS.like);
   setVolumeIcon();
 
   bindUi();
   bindKeyboard();
 
-  // Hook para o player aplicar volume/mudo salvos em cada novo <audio>
-  // (chamado pelo prepareTrack antes do play — sem "volume reseta a cada faixa").
   const b = bridge();
-  if (b) { try { b.applyAudioDefaults = applyAudioPrefs; } catch { /* ponte ausente */ } }
+  if (b) { try { b.applyAudioDefaults = applyAudioPrefs; } catch {} }
 
   setInterval(tick, TICK_MS);
 }
@@ -326,7 +317,7 @@ function bindUi() {
   u.queueBtn.addEventListener('click', () => { PV.queueOpen = !PV.queueOpen; paintQueueOpen(); PV.lastQueueKey = null; tick(); });
   u.close.addEventListener('click', () => {
     PV.queueOpen = false;
-    u.root.style.display = 'none'; // reprodução continua; trocar de aba traz de volta
+    u.root.style.display = 'none';
   });
   u.info.addEventListener('click', () => {
     document.querySelector('.mobile-tab[data-tab="player"]')?.click();
@@ -337,6 +328,8 @@ function bindUi() {
       document.querySelector('.mobile-tab[data-tab="player"]')?.click();
     }
   });
+  // LIKE (joinha)
+  u.like.addEventListener('click', () => { toggleLike(); });
   u.muteBtn.addEventListener('click', () => {
     PV.muted = !PV.muted;
     applyAudioPrefs(PV.lastAudio);
@@ -351,14 +344,13 @@ function bindUi() {
     paintVolume();
   });
 
-  // Seek: clique + arrasto na barra (igual ao painel)
   const seekFromEvent = (e) => {
     const audio = PV.lastAudio;
     if (!audio || !Number.isFinite(audio.duration)) return;
     const rect = u.progress.getBoundingClientRect();
     const x = (e.clientX ?? 0) - rect.left;
     const pct = Math.min(1, Math.max(0, rect.width ? x / rect.width : 0));
-    try { audio.currentTime = pct * audio.duration; } catch { /* faixa não pronta */ }
+    try { audio.currentTime = pct * audio.duration; } catch {}
   };
   u.progress.addEventListener('pointerdown', (e) => {
     seekFromEvent(e);
@@ -378,7 +370,6 @@ function bindKeyboard() {
       || /INPUT|TEXTAREA|SELECT/.test(String(t.tagName || '')));
     if (editable) return;
     if (e.code === 'Space') {
-      // Não rouba o Espaço de botões/links/itens focalizados (página tem listas)
       const interactive = t && typeof t.closest === 'function'
         && t.closest('button, a, [role="tab"], [role="option"], [role="menuitem"]');
       if (interactive) return;
@@ -386,16 +377,16 @@ function bindKeyboard() {
       window.playerPlay?.();
     } else if (e.key === 'ArrowLeft' && audio && Number.isFinite(audio.duration)) {
       e.preventDefault();
-      try { audio.currentTime = Math.max(0, audio.currentTime - 10); } catch { /* noop */ }
+      try { audio.currentTime = Math.max(0, audio.currentTime - 10); } catch {}
     } else if (e.key === 'ArrowRight' && audio && Number.isFinite(audio.duration)) {
       e.preventDefault();
-      try { audio.currentTime = Math.min(audio.duration, audio.currentTime + 10); } catch { /* noop */ }
+      try { audio.currentTime = Math.min(audio.duration, audio.currentTime + 10); } catch {}
     }
   });
 }
 
 // ─────────────────────────────────────────────────────────────
-// Pintura (tick de 250ms — mesma cadência do updateProgressUI)
+// Pintura
 // ─────────────────────────────────────────────────────────────
 function tick() {
   const u = PV.ui;
@@ -404,7 +395,6 @@ function tick() {
   const audio = b?.getAudio?.() || null;
   const meta = b?.getMeta?.() || null;
 
-  // Troca de elemento <audio> (cada faixa cria um novo) → reaplica prefs
   if (audio !== PV.lastAudio) {
     PV.lastAudio = audio;
     applyAudioPrefs(audio);
@@ -412,7 +402,9 @@ function tick() {
   }
   if (meta && meta.id !== PV.lastTrackId) {
     PV.lastTrackId = meta.id != null ? String(meta.id) : null;
+    PV.liked = readLike(PV.lastTrackId);
     paintMeta(meta);
+    paintLike();
     PV.lastQueueKey = null;
   }
 
@@ -426,7 +418,6 @@ function paintMeta(meta) {
   const u = PV.ui;
   u.title.textContent = meta.title || '—';
   u.album.textContent = meta.albumTitle || '';
-  // Capa: <img> segura (mesma política do painel — A-18)
   const safe = safeMediaUrl(meta.coverUrl);
   u.cover.textContent = '';
   if (safe) {
@@ -438,6 +429,15 @@ function paintMeta(meta) {
   } else {
     u.cover.textContent = '♪';
   }
+}
+
+function paintLike() {
+  const u = PV.ui;
+  if (!u || !u.like) return;
+  const on = !!PV.liked;
+  u.like.classList.toggle('is-on', on);
+  u.like.setAttribute('aria-pressed', on ? 'true' : 'false');
+  u.like.title = on ? 'Remover curtida' : 'Curtir';
 }
 
 function paintPlayback(audio, meta) {
@@ -456,7 +456,6 @@ function paintPlayback(audio, meta) {
     setIcon(u.play, playing ? ICONS.pause : ICONS.play);
   }
 
-  // Badge PRÉVIA/COMPLETO — só afirma quando dá para deduzir do tempo
   const badge = computePreviewBadge(meta?.durationSeconds, audio?.duration);
   const key = badge || '';
   if (key !== PV.badgeKey) {
@@ -516,8 +515,6 @@ function paintQueueOpen() {
   u.queuePanel.hidden = !PV.queueOpen;
 }
 
-// Repinta a fila só quando algo relevante mudou (faixa, contexto,
-// embaralhamento) — evita reconstruir DOM a cada tick.
 function maybePaintQueue(b) {
   const u = PV.ui;
   paintQueueOpen();
@@ -558,7 +555,6 @@ function maybePaintQueue(b) {
     btn.appendChild(num);
     btn.appendChild(label);
     btn.addEventListener('click', () => {
-      // 'queue' = navegação pela fila: não reinicia o embaralhamento
       window.tocarMusicaDaLista?.(row.id, 'queue');
     });
     u.queueList.appendChild(btn);
