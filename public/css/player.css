@@ -1698,3 +1698,44 @@ body.player-page [role="slider"]:focus-visible {
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
 }
+
+.lyrics-panel {
+  position: fixed;
+  top: 0; right: 0;
+  width: min(420px, 90vw);
+  height: 100vh;
+  background: rgba(10,10,10,0.92);
+  backdrop-filter: blur(8px);
+  border-left: 1px solid rgba(255,255,255,0.08);
+  transform: translateX(100%);
+  transition: transform .25s ease;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+}
+.lyrics-panel.open { transform: translateX(0); }
+.lyrics-header {
+  padding: 1rem 1.25rem;
+  display: flex; justify-content: space-between; align-items: center;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  font-weight: 600;
+}
+.lyrics-close {
+  background: none; border: none; color: inherit; font-size: 1.2rem; cursor: pointer;
+}
+.lyrics-list {
+  flex: 1; overflow-y: auto; padding: 1.5rem 1.25rem;
+  scroll-behavior: smooth;
+}
+.lyrics-line {
+  margin: 0 0 0.9rem; line-height: 1.5;
+  color: rgba(255,255,255,0.55);
+  transition: color .2s ease, transform .2s ease;
+  font-size: 0.95rem;
+}
+.lyrics-line.active {
+  color: #fff;
+  transform: scale(1.02);
+  font-weight: 600;
+}
+.lyrics-empty { color: rgba(255,255,255,0.4); text-align: center; padding: 2rem; }
