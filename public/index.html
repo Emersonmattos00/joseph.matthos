@@ -504,14 +504,12 @@
   </div>
 
   <div id="adminDashboard" class="admin-layout" style="display:none;">
-    <!-- Overlay (fecha o menu ao clicar fora no mobile) -->
     <div class="admin-sidebar-overlay" id="adminSidebarOverlay"></div>
 
     <aside class="admin-sidebar" id="adminSidebar">
       <div class="brand">
         <h2>Painel</h2>
         <p>Joseph Matthos</p>
-        <!-- Botão fechar (mobile) -->
         <button class="admin-sidebar-close" id="adminSidebarClose" type="button" aria-label="Fechar menu">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
@@ -664,7 +662,6 @@
 
     <main class="admin-main">
       <div class="admin-topbar">
-        <!-- Botão hambúrguer (mobile) -->
         <button class="admin-menu-toggle" id="adminMenuToggle" type="button" aria-label="Abrir menu" aria-controls="adminSidebar" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="3" y1="6" x2="21" y2="6"/>
@@ -858,7 +855,7 @@
       if (!document.querySelector('link[data-admin-css]')) {
         var l = document.createElement('link');
         l.rel = 'stylesheet';
-        l.href = 'css/admin.css';
+        l.href = 'css/admin.css?v=10.5.1';
         l.setAttribute('data-admin-css', '1');
         document.head.appendChild(l);
       }
@@ -879,7 +876,7 @@
   })();
 </script>
 
-<!-- ─── Admin sidebar drawer (mobile) ─── -->
+<!-- ─── Admin sidebar drawer (mobile) — breakpoint 768px ─── -->
 <script>
   (function initAdminSidebarDrawer() {
     function ready() {
@@ -912,7 +909,7 @@
 
       sidebar.querySelectorAll('.admin-nav button').forEach(btn => {
         btn.addEventListener('click', () => {
-          if (window.matchMedia('(max-width: 900px)').matches) closeMenu();
+          if (window.matchMedia('(max-width: 768px)').matches) closeMenu();
         });
       });
 
@@ -921,7 +918,7 @@
       });
 
       window.addEventListener('resize', () => {
-        if (window.innerWidth > 900) closeMenu();
+        if (window.innerWidth > 768) closeMenu();
       });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
