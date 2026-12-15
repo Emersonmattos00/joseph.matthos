@@ -1887,10 +1887,31 @@ body.player-page [role="slider"]:focus-visible {
 /* FIX-3 — Espaçamento uniforme entre os cards de álbuns
    Mantém o espaçamento vertical existente e iguala o horizontal.
    Não altera a largura mínima das colunas nem o tamanho das capas.
+   (O "height: 2000px" que estava aqui foi REMOVIDO — altura fixa na
+   .albums-list é justamente o que alimenta o bug do FIX-4 abaixo.)
 */
 #tab-albums .albums-list {
-  height: 2000px;
   column-gap: 1.25rem !important;
   row-gap: 1.25rem !important;
   gap: 1.25rem !important;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FIX-4 — Grade de álbuns: linhas com a altura real dos cards
+   (corrige "álbuns trepados um em cima do outro")
+   ═══════════════════════════════════════════════════════════
+   CAUSA: .albums-list é um item flex com ALTURA DEFINIDA
+   (flex: 1 1 auto + min-height: 0 dentro de #tab-albums, que é
+   display:flex). Com altura definida no contêiner, o Chrome
+   comprime as linhas "auto" da grade para caber nessa altura
+   (ex.: 6 linhas de ~108px), mas cada card .album-card mede ~251px
+   (capa quadrada + título + contagem). As capas transbordam a
+   própria linha e pintam por cima da linha de baixo — resultado:
+   capas empilhadas e títulos encobertos, exceto na última linha.
+   Reproduzido e verificado no Chrome 158 em 15/12/2026:
+   linhas 107.7px/overlap 77px → 251px/overlap 0 com este ajuste.
+   CORREÇÃO: dimensiona cada linha pelo conteúdo dos cards.
+*/
+#tab-albums .albums-list {
+  grid-auto-rows: max-content !important;
 }
