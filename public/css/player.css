@@ -1752,3 +1752,49 @@ body.player-page [role="slider"]:focus-visible {
   padding: 0 !important;
   overflow: hidden !important;
 }
+
+/* ─── Grid de álbuns: capas quadradas e cards uniformes ─── */
+.albums-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 1rem;
+  align-items: start;   /* não estica os cards para preencher a linha */
+}
+.album-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.album-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;          /* garante capa quadrada */
+  height: auto;
+  object-fit: cover;            /* recorta sem distorcer */
+  border-radius: 8px;
+  background: var(--bg-input);
+  display: block;
+}
+.album-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.album-info .album-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.album-info .album-sub {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
+/* Em telas largas, como já estava */
+@media (min-width: 768px) {
+  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
