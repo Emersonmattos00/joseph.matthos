@@ -1800,84 +1800,72 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 /* ═══════════════════════════════════════════════════════════
-   FIX — Grid da aba Álbuns: capas quadradas, sem sobreposição,
-   título + contagem embaixo. Colar no FINAL do player.css.
+   FIX-2 — Card de álbum: fluxo normal, capa quadrada ocupa
+   espaço, título + contagem abaixo. Colar no FINAL do player.css.
    ═══════════════════════════════════════════════════════════ */
 
-/* A aba é flex-column: header fixo em cima, lista rolável embaixo */
-#tab-albums {
-  display: flex !important;
-  flex-direction: column !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  height: 100%;
-  min-height: 0;
-}
-
-/* A lista é o container rolável — o grid fica dentro dela */
+/* 1) Grid: linhas alinhadas no topo, sem esticar cards */
 #tab-albums .albums-list {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-  height: auto !important;
-
   display: grid !important;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
   gap: 1rem !important;
-
-  align-items: start !important;     /* NÃO estica os cards na linha */
-  align-content: start !important;   /* NÃO distribui linhas sobrando */
-  padding: 1rem 1.5rem 2rem !important;
-  position: static !important;
+  align-items: start !important;
+  align-content: start !important;
 }
-
 @media (min-width: 768px) {
   #tab-albums .albums-list {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)) !important;
   }
 }
 
-/* Cada card é um fluxo normal (nunca absolute/sobreposto) */
+/* 2) Card: NADA de absolute/height fixo — fluxo vertical normal */
 #tab-albums .album-card {
-  position: relative !important;      /* referência p/ nada, mas sem absolute */
+  position: relative !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 0.5rem !important;
+
   height: auto !important;
-  max-height: none !important;
   min-height: 0 !important;
+  max-height: none !important;
   margin: 0 !important;
-  overflow: visible !important;       /* deixa o título aparecer */
-  cursor: pointer;
-  min-width: 0;
+  padding: 0 !important;
+  overflow: visible !important;
   transform: none !important;
+  aspect-ratio: auto !important;   /* garante que o card NÃO tem ratio */
+  contain: none !important;        /* nenhum contain herdado */
 }
 #tab-albums .album-card:hover { transform: scale(1.02) !important; }
 
-/* A CAPA é quadrada — aspect-ratio na imagem, não no card */
+/* 3) Imagem: quadrada, em fluxo (static), ocupa o próprio espaço */
 #tab-albums .album-card > img {
+  position: static !important;
+  float: none !important;
+
+  display: block !important;
   width: 100% !important;
   height: auto !important;
   aspect-ratio: 1 / 1 !important;
   object-fit: cover !important;
-  display: block !important;
+
+  margin: 0 !important;
   border-radius: 8px;
   background: var(--bg-input, #282828);
-  position: static !important;
   flex: 0 0 auto !important;
-  margin: 0 !important;
 }
 
-/* Texto embaixo da capa */
+/* 4) Texto: abaixo da capa, sem sobrepor */
 #tab-albums .album-card .album-info {
+  position: static !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 0.15rem !important;
-  min-width: 0 !important;
   width: 100% !important;
   height: auto !important;
+  min-height: 0 !important;
   overflow: visible !important;
-  position: static !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 #tab-albums .album-card .album-title {
   font-weight: 700;
@@ -1894,13 +1882,4 @@ body.player-page [role="slider"]:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Fallback: se o card não tiver .album-info (versão antiga do JS),
-   mostra a contagem pelo atributo aria-label/title se existir */
-#tab-albums .album-card [data-track-count]::after {
-  content: attr(data-track-count) " faixas";
-  display: block;
-  font-size: 0.75rem;
-  color: var(--text-dim, #a7a7a7);
 }
