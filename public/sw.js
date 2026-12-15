@@ -9,18 +9,21 @@
    - Cross-origin (Cloudflare CDN / R2): passam direto
    - Imagens: fallback para placeholder SVG em caso de falha
 
-   v35 (15/12/2026): player.html/player.js/player.css/miniplayer.js
-   entram no precache e usam network-first — antes o cache-first com
-   ignoreSearch servia a versão antiga do player mesmo após deploy
-   (?v= não furava o cache), por isso o cabeçalho da letra e o
-   document.title não apareciam.
-
    ⚠️  Ao fazer deploy de mudanças nos assets, bumpe CACHE_VERSION
    ⚠️  Arquivos em /js/admin/** NÃO entram no cache — sempre frescos
    ⚠️  /api/** NUNCA é interceptada — sempre vai à rede
+
+   🛡️  SEGURANÇA
+   ------------------------------------------------------------
+   - URLs do CDN da Cloudflare NUNCA são cacheadas
+   - O player pede /api/stream toda vez → URL nova a cada request
+   - Por isso há 3 guardas redundantes abaixo:
+       1. url.pathname.startsWith('/api/')
+       2. url.origin !== self.location.origin
+       3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v35';
+const CACHE_VERSION = 'jm-v35'; // BUMP (NAV-01, 16/12/2026): navegação da discografia — busca, ordenação A–Z/Z–A, contador e "Ver todos" em grade, no index.html + site.js + style.css. O fetch de assets usa ignoreSearch:true, então o ?v= novo NÃO invalida o cache antigo por si só; sem este bump, visitantes continuariam com site.js/style.css velhos.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -33,19 +36,17 @@ const CACHE_STATIC = [
   '/politica-privacidade.html',
   '/termos-uso.html',
 
-  // Player
-  '/player.html',
-  '/css/player.css',
-  '/js/player.js',
-  '/js/miniplayer.js',
-  '/js/utils.js',
-
   // CSS
   '/css/style.css',
 
   // JS — site público
+  // AUDIT-CONS 06/12/2026: site.js faz import estático de radio.js e
+  // radio-queue.js — offline sem eles = site quebrado. Entram no precache.
+  '/js/utils.js',
   '/js/config.js',
   '/js/site.js',
+  '/js/radio.js',
+  '/js/radio-queue.js',
 
   // Imagens padrão (fallback de layout)
   '/assets/img/tema.webp',
@@ -118,6 +119,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, MP)
+  //    O áudio vem de cdn.josephmatthos.com.br — o SW nem vê.
   if (url.origin !== self.location.origin) return;
 
   // 3) Guarda: NUNCA intercepta /api/* (inclui /api/stream)
@@ -139,7 +141,6 @@ self.addEventListener('fetch', (event) => {
   }
 
   // ── Assets estáticos → cache-first + revalidate em background
-  //    (player.* usa network-first dentro de handleAsset)
   event.respondWith(handleAsset(req));
 });
 
@@ -158,6 +159,9 @@ async function handleNavigation(req) {
 
     return res;
   } catch {
+    // M-4 (auditoria 03/12/2026): ignoreSearch — o HTML pede "js/site.js?v=1002"
+    // e o precache guarda "/js/site.js"; sem ignoreSearch o match falhava e o
+    // modo offline quebrava. Mesma chave para o fallback de navegação.
     const cached =
       (await caches.match(req, { ignoreSearch: true })) ||
       (await caches.match('/offline.html'));
@@ -186,27 +190,8 @@ async function handleAdminAsset(req) {
 }
 
 async function handleAsset(req) {
-  const url = new URL(req.url);
-  const isPlayerAsset =
-    url.pathname === '/player.html' ||
-    url.pathname === '/js/player.js' ||
-    url.pathname === '/js/miniplayer.js' ||
-    url.pathname === '/css/player.css';
-
-  // Player (HTML/JS/CSS): network-first para refletir deploys sem
-  // esperar o próximo bump. Se a rede falhar, cai no cache abaixo.
-  if (isPlayerAsset && navigator.onLine) {
-    try {
-      const res = await fetch(req);
-      if (res && res.ok && res.status === 200 && res.type === 'basic') {
-        const clone = res.clone();
-        caches.open(CACHE_VERSION).then((c) => c.put(req, clone)).catch(() => {});
-      }
-      return res;
-    } catch { /* cai no cache */ }
-  }
-
-  // Cache-first (M-4: ignoreSearch casa "/js/site.js?v=1002" com "/js/site.js")
+  // M-4: ignoreSearch faz "/js/site.js?v=1002" casar com o precache
+  // "/js/site.js" (assets estáticos do próprio domínio — seguro).
   const cached = await caches.match(req, { ignoreSearch: true });
 
   if (cached) {
