@@ -1742,7 +1742,7 @@ body.player-page [role="slider"]:focus-visible {
    ═══════════════════════════════════════════════════════════ */
 #tab-lyrics .lyrics-scroll,
 #tab-albums .albums-list {
-  height: 950px !important;
+  height: 1200px !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
   overflow-y: auto !important;
