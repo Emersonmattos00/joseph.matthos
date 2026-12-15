@@ -465,6 +465,25 @@ async function renderAlbumsTab() {
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
     if (!data.ok || !Array.isArray(data.albums)) throw new Error('Falha.');
+
+    // Cabeçalho com contagem dinâmica (álbuns + músicas)
+    const albumsCount = data.albums.length;
+    const tracksCount = data.albums.reduce(
+      (sum, a) => sum + (Array.isArray(a.tracks) ? a.tracks.length : 0),
+      0
+    );
+    const albumWord = albumsCount === 1 ? 'álbum' : 'álbuns';
+    const trackWord = tracksCount === 1 ? 'música' : 'músicas';
+    const headerEl = document.getElementById('albumsHeader');
+    if (headerEl) {
+      headerEl.innerHTML =
+        `<strong>Joseph Matthos</strong>` +
+        `<span class="albums-sep">—</span>` +
+        `<span class="albums-count">${albumsCount}</span> ${albumWord}` +
+        `<span class="albums-sep">,</span>` +
+        `<span class="albums-count">${tracksCount}</span> ${trackWord}`;
+    }
+
     container.innerHTML = '';
     data.albums.forEach(album => {
       if (!album || !normalizeTrackId(album.id)) return;
