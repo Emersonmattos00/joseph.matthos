@@ -48,6 +48,13 @@
   <link rel="stylesheet" href="/css/style.css?v=1009">
   <link rel="stylesheet" href="/css/player.css?v=46">
 </head>
+  <style>
+  /* FIX-2 inline: garante precedência sobre style.css/player.css */
+  #tab-albums .album-card { aspect-ratio: auto !important; height: auto !important; overflow: visible !important; display: flex !important; flex-direction: column !important; }
+  #tab-albums .album-card > img { position: static !important; float: none !important; width: 100% !important; height: auto !important; aspect-ratio: 1 / 1 !important; object-fit: cover !important; display: block !important; }
+  #tab-albums .album-card .album-info { position: static !important; display: flex !important; flex-direction: column !important; }
+  #tab-albums .albums-list { align-items: start !important; align-content: start !important; }
+</style>
 <body class="player-page">
 
   <div class="music-player--fullscreen" id="playerContainer">
