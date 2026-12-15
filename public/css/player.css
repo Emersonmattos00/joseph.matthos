@@ -1861,7 +1861,7 @@ body.player-page [role="slider"]:focus-visible {
   flex-direction: column !important;
   gap: 0.15rem !important;
   width: 100% !important;
-  height: 2000 !important;
+  height: auto !important;
   min-height: 0 !important;
   overflow: visible !important;
   margin: 0 !important;
@@ -1889,6 +1889,7 @@ body.player-page [role="slider"]:focus-visible {
    Não altera a largura mínima das colunas nem o tamanho das capas.
 */
 #tab-albums .albums-list {
+  height: 2000px;
   column-gap: 1.25rem !important;
   row-gap: 1.25rem !important;
   gap: 1.25rem !important;
