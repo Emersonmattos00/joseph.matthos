@@ -3509,3 +3509,41 @@ section[aria-labelledby="destaqueTitle"] {
 .btn-play-track:hover {
   transform: scale(1.1);
 }
+
+
+/* ─── Artist actions: joinha + compartilhar estilo Spotify ─── */
+.artist-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.artist-actions .btn-icon-round {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.04);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .15s, color .15s, transform .15s, border-color .15s;
+}
+.artist-actions .btn-icon-round:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.35);
+  transform: scale(1.04);
+}
+.artist-actions .artist-like-btn[aria-pressed="true"] {
+  background: var(--accent, #d4af37);
+  border-color: var(--accent, #d4af37);
+  color: #0b0a0c;
+}
+.artist-actions .artist-like-btn[aria-pressed="true"]:hover {
+  background: var(--accent-soft, #e6c05a);
+}
+.artist-actions .artist-share-btn:hover {
+  color: var(--accent, #d4af37);
+  border-color: var(--accent, #d4af37);
+}
