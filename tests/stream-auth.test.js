@@ -46,7 +46,7 @@ const schemaFakes = {
   rentals: { __table: 'rentals' }
 };
 
-function loadStream({ planInfo = null, rentalRows = [], role = 'CUSTOMER', userId = TRACK_ID } = {}) {
+function loadStream({ planInfo = null, rentalRows = [], role = 'CUSTOMER', userId = TRACK_ID, refreshToken = null } = {}) {
   // Fake do Drizzle: select().from(table).where(...).limit(n)
   const trackRow = {
     id: TRACK_ID,
@@ -85,6 +85,7 @@ function loadStream({ planInfo = null, rentalRows = [], role = 'CUSTOMER', userI
   injectFake(LIB_PATH, {
     getAuthUser: async () => (userId ? { id: userId, email: 'qa@josephmatthos.com.br', role } : null),
     getPlanForUserDetailed: async () => planInfo,
+    getRefreshToken: () => refreshToken, // S9: anônimo com refresh_token → 401 AUTH_EXPIRED
     clientIp: () => '203.0.113.9',
     ALLOWED_ORIGINS: new Set(),
     isDbNotConfiguredError: () => false
@@ -178,6 +179,15 @@ describe('PREV-01 / S8 — nível de áudio decidido pela fonte canônica de pla
     await handler(makeReq(), res);
 
     expect(res.redirectedTo.url).toBe('https://cdn.example.com/previews/ser-nao-ser.mp3');
+  });
+
+  it('S9 — anônimo com refresh_token → 401 AUTH_EXPIRED (player renova e repete)', async () => {
+    const handler = loadStream({ planInfo: FREE_PLAN, userId: null, refreshToken: 'rt-qa' });
+    const res = makeRes();
+    await handler(makeReq(), res);
+
+    expect(res.statusCode).toBe(401);
+    expect(res.jsonBody?.error).toBe('AUTH_EXPIRED');
   });
 
   it('resolução de plano degradou, mas há aluguel ativo da faixa → áudio completo', async () => {

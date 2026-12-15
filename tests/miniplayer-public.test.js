@@ -168,8 +168,8 @@ describe('initPublicMiniPlayer (PMP-01)', () => {
     expect(root.querySelector('[data-amp="play"]')).toBeTruthy();
     expect(root.querySelector('[data-amp="queuePanel"]')).toBeTruthy();
     expect(root.querySelector('[data-amp="volume"]')).toBeTruthy();
-    // shuffle, prev, play, next, repeat, queue, mute, close
-    expect(root.querySelectorAll('button').length).toBe(8);
+    // shuffle, prev, play, next, repeat, like, queue, mute, close
+    expect(root.querySelectorAll('button').length).toBe(9);
   });
 
   it('é idempotente — segunda chamada não duplica a pílula', async () => {
