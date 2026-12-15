@@ -3761,3 +3761,72 @@ section[aria-labelledby="destaqueTitle"] {
   fill: currentColor;
   stroke: currentColor;
 }
+
+/* ===== Botões de ação estilo Spotify (curtir + compartilhar) ===== */
+.artist-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.artist-actions .btn-icon-round {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  cursor: pointer;
+  transition: transform .15s ease, border-color .2s ease,
+              color .2s ease, background-color .2s ease;
+}
+
+.artist-actions .btn-icon-round svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+/* o path do coração vem com fill="none" no HTML — força o stroke a aparecer */
+.artist-actions .btn-icon-round svg path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.artist-actions .btn-icon-round:hover {
+  transform: scale(1.06);
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.artist-actions .btn-icon-round:active {
+  transform: scale(0.96);
+}
+
+.artist-actions .btn-icon-round:focus-visible {
+  outline: 2px solid var(--accent, #d4af37);
+  outline-offset: 3px;
+}
+
+/* estado "curtido" (classe .liked que o site.js já aplica) */
+.artist-actions .btn-icon-round.liked,
+.artist-actions .btn-icon-round[aria-pressed="true"] {
+  color: #e63946;
+  border-color: #e63946;
+}
+
+.artist-actions .btn-icon-round.liked svg path,
+.artist-actions .btn-icon-round[aria-pressed="true"] svg path {
+  fill: currentColor;
+  stroke: currentColor;
+}
