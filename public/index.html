@@ -111,7 +111,62 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet"></noscript>
 
 <!-- ─── CSS do projeto ─── -->
-<link rel="stylesheet" href="css/style.css?v=1008">
+<link rel="stylesheet" href="css/style.css?v=1009">
+
+<!-- ─── FIX: botões joinha + compartilhar do hero (escopado) ─── -->
+<style>
+  .artist-actions .btn-icon-round {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    border: 1px solid rgba(255,255,255,0.22) !important;
+    background: rgba(255,255,255,0.06) !important;
+    color: #fff !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    line-height: 0 !important;
+    font-size: 0 !important;
+    transition: background .15s, border-color .15s, color .15s, transform .15s;
+  }
+  .artist-actions .btn-icon-round:hover {
+    background: rgba(255,255,255,0.14) !important;
+    border-color: rgba(255,255,255,0.4) !important;
+    transform: scale(1.04);
+  }
+  .artist-actions .btn-icon-round svg {
+    display: block !important;
+    width: 20px !important;
+    height: 20px !important;
+    max-width: none !important;
+    max-height: none !important;
+    fill: none !important;
+    stroke: currentColor !important;
+    stroke-width: 2 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    color: currentColor !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  .artist-actions .artist-like-btn[aria-pressed="true"] {
+    background: var(--accent, #d4af37) !important;
+    border-color: var(--accent, #d4af37) !important;
+    color: #0b0a0c !important;
+  }
+  .artist-actions .artist-like-btn[aria-pressed="true"] svg {
+    stroke: currentColor !important;
+  }
+  .artist-actions .artist-share-btn:hover {
+    color: var(--accent, #d4af37) !important;
+    border-color: var(--accent, #d4af37) !important;
+  }
+</style>
 </head>
 <body>
 
@@ -173,7 +228,7 @@
 
             <div class="artist-actions">
               <div class="social-links" id="socialLinks"></div>
-            
+
               <!-- Joinha (curtir artista) -->
               <button class="btn btn-icon-round artist-like-btn" id="artistLikeBtn" type="button"
                       aria-label="Curtir Joseph Matthos" aria-pressed="false" title="Curtir">
@@ -183,7 +238,7 @@
                   <path d="M18.881 8.788q.648 0 1.133.494.486.495.486 1.154v1.648a1.7 1.7 0 0 1-.121.618l-2.429 5.81a1.66 1.66 0 0 1-.607.7q-.425.288-.89.288H9.975q-.668 0-1.143-.484a1.6 1.6 0 0 1-.476-1.164V9.468q0-.33.132-.629.13-.299.354-.525l4.392-4.45a1.3 1.3 0 0 1 1.517-.206q.385.207.557.577.172.371.07.762l-.91 3.79zM5.119 19.5q-.668 0-1.143-.484a1.6 1.6 0 0 1-.476-1.164v-7.416q0-.68.476-1.164a1.55 1.55 0 0 1 1.143-.484q.667 0 1.144.484.475.484.475 1.164v7.416q0 .68-.476 1.164a1.55 1.55 0 0 1-1.143.484"/>
                 </svg>
               </button>
-            
+
               <!-- Compartilhar (estilo Spotify) -->
               <button class="btn btn-icon-round artist-share-btn" id="artistShareBtn" type="button"
                       aria-label="Compartilhar Joseph Matthos" title="Compartilhar">
@@ -926,6 +981,46 @@
       window.addEventListener('orientationchange', () => setTimeout(syncMode, 150));
 
       syncMode();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+    else ready();
+  })();
+</script>
+
+<!-- ─── LIKES / SHARE do hero (joinha + compartilhar) ─── -->
+<script>
+  (function bindArtistActions() {
+    function ready() {
+      const likeBtn = document.getElementById('artistLikeBtn');
+      const shareBtn = document.getElementById('artistShareBtn');
+
+      if (likeBtn) {
+        const KEY = 'jm_artist_liked';
+        let liked = false;
+        try { liked = localStorage.getItem(KEY) === '1'; } catch {}
+        likeBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+        likeBtn.title = liked ? 'Remover curtida' : 'Curtir';
+        likeBtn.addEventListener('click', () => {
+          liked = !liked;
+          try { localStorage.setItem(KEY, liked ? '1' : '0'); } catch {}
+          likeBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+          likeBtn.title = liked ? 'Remover curtida' : 'Curtir';
+        });
+      }
+
+      if (shareBtn) {
+        shareBtn.addEventListener('click', async () => {
+          const url = location.origin + '/';
+          const shareData = { title: 'Joseph Matthos', text: 'Rimas que pensam.', url };
+          if (navigator.share) {
+            try { await navigator.share(shareData); return; } catch {}
+          }
+          if (navigator.clipboard) {
+            try { await navigator.clipboard.writeText(url); alert('Link copiado!'); return; } catch {}
+          }
+          window.prompt('Copie o link:', url);
+        });
+      }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
     else ready();
