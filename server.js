@@ -88,7 +88,11 @@ function isPublicPath(urlPath) {
       // para arquivos estáticos de texto).
       '/robots.txt',
       '/sitemap.xml',
-      '/ads.txt'
+      '/ads.txt',
+      // AUDIT 15/12/2026: manifest.json era referenciado por index.html e
+      // player.html mas não estava na whitelist — 404 quebrava a instalação
+      // PWA (adicionar à tela inicial) no deploy Node/Render.
+      '/manifest.json'
     ].includes(normalized)
   ) {
     return true;

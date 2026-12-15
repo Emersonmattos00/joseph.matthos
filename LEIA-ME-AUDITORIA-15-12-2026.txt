@@ -1,0 +1,93 @@
+════════════════════════════════════════════════════════════════════
+ JOSEPH MATTHOS — AUDITORIA COMPLETA + CORREÇÕES (15/12/2026)
+ LEIA-ME DE APLICAÇÃO
+════════════════════════════════════════════════════════════════════
+
+O QUE FOI FEITO
+───────────────
+Auditoria completa da plataforma (backend, frontend, segurança, SEO,
+PWA, testes) com correção de todos os problemas encontrados.
+Suite de testes: 175/175 PASSANDO (antes 171/174, 3 falhas).
+Servidor validado localmente: boot OK, todas as rotas críticas 200.
+
+ERROS CORRIGIDOS
+────────────────
+1. TESTES QUEBRADOS (2 arquivos)
+   • tests/stream-auth.test.js — o fake de _lib não tinha getRefreshToken
+     (regressão do fix S9 de 14/12). Corrigido + novo teste de regressão
+     S9 (anônimo com refresh_token → 401 AUTH_EXPIRED).
+   • tests/miniplayer-public.test.js — esperava 8 botões, o mini-player
+     tem 9 (botão "Curtir" adicionado depois). Teste atualizado.
+
+2. PWA QUEBRADA (404 ao vivo confirmado)
+   • public/manifest.json NÃO EXISTIA, mas index.html e player.html
+     referenciam /manifest.json → instalação PWA impossível.
+     Criado manifest completo (ícones, atalho do player, pt-BR).
+   • Ícones ausentes (404): favicon.ico, favicon-192x192.png,
+     favicon-512x512.png, apple-touch-icon.png, jm.png.
+     Gerados a partir do avatarjm.webp (paleta otimizada, 20–140KB).
+   • server.js: /manifest.json entrou na whitelist de arquivos públicos.
+
+3. COMPARTILHAMENTO EM REDES SOCIAIS
+   • public/assets/img/og-preview.jpg (1200x630) não existia → gerado
+     a partir do tema.webp (arte oficial).
+   • player.html: og:url / og:image / twitter:image apontavam para o
+     domínio josephmatthos.vercel.app → padronizados no domínio
+     oficial josephmatthos.com.br (mesma prática do index.html).
+
+4. CACHE DO CSS DO PLAYER (o bug dos álbuns trepados)
+   • O player.css deste zip já contém o FIX-4 (grid-auto-rows), porém
+     player.html ainda pedia ?v=46 — mesmo número da versão com bug
+     que está no cache dos navegadores. Bumpado para ?v=47 para o fix
+     chegar a todos os visitantes que já acessaram o site.
+
+5. HIGIENIZAÇÃO DO REPOSITÓRIO
+   • Removidos arquivos-lixo da raiz: "0", "=", "🎫", cookies.txt
+     (resto de sessão curl), robot.txt (nome errado — o correto é
+     public/robots.txt), sitemap.xml duplicado na raiz.
+
+O QUE FOI AUDITADO E ESTÁ CORRETO (sem mudança)
+────────────────────────────────────────────────
+• Backend maduro: JWT HS256 com expiração, cookies HttpOnly/Secure/
+  SameSite, scrypt + timingSafeEqual no admin, rate limit fail-closed
+  (login 5 tentativas/janela), webhook Mercado Pago com HMAC +
+  timingSafeEqual, validação de travessia de caminho no storage,
+  uploads com validação de MIME/extensão/tamanho, letras com limite
+  de 200KB/500 linhas e ordem estrita de tempos.
+• server.js: CSP/HSTS/XFO completos, whitelist de estáticos, shutdown
+  gracioso, APIs resilientes (falha de carga → 503 JSON, não derruba o
+  site), health check do Render.
+• Frontend: site.js escapa todo dado dinâmico (esc/sanitizeHtml),
+  service worker v35 com network-first para player e nunca cacheia
+  admin nem API, CSP do vercel.json cobre AdSense/MP/R2.
+• SEO: robots.txt, sitemap.xml, JSON-LD MusicGroup, canonical,
+  Open Graph/Twitter (agora com imagem real), LGPD com consentimento
+  antes do AdSense.
+• Segurança de repositório: nenhum segredo real versionado
+  (.env.example com placeholders; cookies.txt vazio e removido).
+  Verificado ao vivo: a Vercel NÃO serve arquivos da raiz do repo
+  (404 para package.json, .md, .csv) — sem exposição.
+
+COMO APLICAR (DEPLOY)
+─────────────────────
+1. Substitua o conteúdo do repositório (GitHub) pelos arquivos deste
+   pacote, mantendo seu .env/.gitignore.
+2. Faça o deploy na Vercel (ou push na branch que dispara o deploy).
+   Nada de novo precisa ser configurado: nenhuma env nova, nenhuma
+   migração de banco nova.
+3. Após o deploy, confirme no navegador:
+   • https://josephmatthos.com.br/manifest.json  → 200
+   • https://josephmatthos.com.br/assets/img/favicon.ico → 200
+   • Player: aba Álbuns sem capas sobrepostas (?v=47 no CSS).
+4. Se estiver usando o deploy Render também, o server.js já serve o
+   manifest (whitelist atualizada).
+
+DETALHE TÉCNICO DOS ÍCONES GERADOS
+──────────────────────────────────
+Base: public/assets/img/avatarjm.webp (3000x3000)
+  favicon-512x512.png  512x512  PNG paleta 256 cores  (141KB)
+  favicon-192x192.png  192x192  PNG paleta 128 cores  (21KB)
+  jm.png               192x192  PNG paleta 128 cores  (21KB)
+  apple-touch-icon.png 180x180  PNG paleta 128 cores  (19KB)
+  favicon.ico          48x48                            (7KB)
+og-preview.jpg ← tema.webp, 1200x630, JPEG q4 (125KB)
