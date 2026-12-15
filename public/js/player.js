@@ -876,6 +876,7 @@ function showPlayerLoadError(err) {
   try { resetProgressUI(); } catch (e) { /* noop */ }
 }
 
+// ─── UI UPDATERS ───
 function updatePlayerUI(meta) {
   if (!meta) return;
   const c = normalizeCoverUrl(meta.coverUrl);
@@ -884,15 +885,13 @@ function updatePlayerUI(meta) {
   if (els.cover) els.cover.src = c;
   if (els.container) els.container.style.setProperty('--player-bg', `url('${c}')`);
 
-  // ─── TÍTULO DA ABA DO NAVEGADOR: nome da música ───
+  // Título da aba do navegador: nome da música
   try {
     document.title = meta.title
       ? `${meta.title} — Joseph Matthos`
       : 'Joseph Matthos';
   } catch (e) { console.warn('[player] document.title:', e); }
-  // ─────────────────────────────────────────────────
 
-  // Espelho na aba Rádio (mesma faixa, cara de player).
   const radioCoverEl = document.getElementById('radioCover');
   if (radioCoverEl) radioCoverEl.src = c;
   const radioTitleEl = document.getElementById('radioTitle');
@@ -903,7 +902,7 @@ function updatePlayerUI(meta) {
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
 
   updateMediaSessionMetadata(meta);
-  try { renderLyrics(meta); } catch (e) { console.warn('[lyrics]', e); } // LYR-01
+  try { renderLyrics(meta); } catch (e) { console.warn('[lyrics]', e); }
 }
 function resetProgressUI() {
   if (els.progressFill) els.progressFill.style.width = '0%';
@@ -984,7 +983,6 @@ function renderLyrics(meta) {
   const headerEl = document.getElementById('lyricsHeaderSong');
   if (!container) return;
 
-  // Cabeçalho fixo: nome da música + artista/álbum
   if (headerEl) {
     if (meta?.title) {
       const title = esc(meta.title);
