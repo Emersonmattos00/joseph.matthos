@@ -1884,37 +1884,12 @@ body.player-page [role="slider"]:focus-visible {
   text-overflow: ellipsis;
 }
 
-/* ═══════════════════════════════════════════════════════════
-   FIX-3 — Espaçamento horizontal do grid de álbuns
-   ═══════════════════════════════════════════════════════════ */
+/* FIX-3 — Espaçamento uniforme entre os cards de álbuns
+   Mantém o espaçamento vertical existente e iguala o horizontal.
+   Não altera a largura mínima das colunas nem o tamanho das capas.
+*/
 #tab-albums .albums-list {
   column-gap: 1.25rem !important;
   row-gap: 1.25rem !important;
-  gap: 1.25rem 1.25rem !important; /* row column: espaçamento uniforme */
-  padding-left: 1.5rem !important;
-  padding-right: 1.5rem !important;
-}
-
-/* Se o grid estiver com colunas coladas por causa de minmax apertado,
-   aumenta a largura mínima da coluna para dar respiro horizontal */
-@media (min-width: 0px) {
-  #tab-albums .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
-  }
-}
-@media (min-width: 768px) {
-  #tab-albums .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) !important;
-  }
-}
-@media (min-width: 1280px) {
-  #tab-albums .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
-  }
-}
-
-/* Card sem margem lateral extra (o gap já cuida do espaçamento) */
-#tab-albums .album-card {
-  margin-left: 0 !important;
-  margin-right: 0 !important;
+  gap: 1.25rem !important;
 }
