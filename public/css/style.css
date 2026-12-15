@@ -3547,3 +3547,43 @@ section[aria-labelledby="destaqueTitle"] {
   color: var(--accent, #d4af37);
   border-color: var(--accent, #d4af37);
 }
+
+/* ─── Botões redondos do hero (joinha + compartilhar) ─── */
+.artist-actions .btn-icon-round {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 !important;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.06);
+  color: #fff;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s, transform .15s;
+}
+.artist-actions .btn-icon-round:hover {
+  background: rgba(255,255,255,0.14);
+  border-color: rgba(255,255,255,0.4);
+  transform: scale(1.04);
+}
+.artist-actions .btn-icon-round svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+  stroke: currentColor;
+  fill: none;
+}
+.artist-actions .btn-icon-round[aria-pressed="true"] {
+  background: var(--accent, #d4af37);
+  border-color: var(--accent, #d4af37);
+  color: #0b0a0c;
+}
+.artist-actions .btn-icon-round[aria-pressed="true"] svg {
+  stroke: currentColor;
+}
