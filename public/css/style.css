@@ -3711,3 +3711,53 @@ section[aria-labelledby="destaqueTitle"] {
     max-width: none !important;
   }
 }
+
+/* ===== Botões de ação estilo Spotify (curtir + compartilhar) ===== */
+.artist-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.btn-spotify-action {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease,
+              color 0.2s ease, background-color 0.2s ease;
+}
+
+.btn-spotify-action:hover {
+  transform: scale(1.06);
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn-spotify-action:active {
+  transform: scale(0.96);
+}
+
+.btn-spotify-action:focus-visible {
+  outline: 2px solid var(--accent, #d4af37);
+  outline-offset: 3px;
+}
+
+/* Estado "curtido" (joinha ativo) — cor de destaque + preenchimento */
+.btn-spotify-action[aria-pressed="true"] {
+  color: var(--accent, #d4af37);
+  border-color: var(--accent, #d4af37);
+}
+
+.btn-spotify-action[aria-pressed="true"] svg path {
+  fill: currentColor;
+  stroke: currentColor;
+}
