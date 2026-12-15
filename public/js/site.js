@@ -871,6 +871,7 @@ function renderArtistHero() {
       settingsBtn.style.color = '#e63946';
     }
   }
+}
 
 // ─────────────────────────────────────────────────────────────
 // ESTATÍSTICAS (SEGUIDORES E CURTIDAS)
