@@ -1806,3 +1806,49 @@ body.player-page [role="slider"]:focus-visible {
   overflow-y: auto;
   /* mantenha o padding/estilo que você já tem */
 }
+
+/* ─── Cabeçalho da aba Álbuns (contagem dinâmica) ─── */
+#tab-albums {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.albums-header {
+  flex-shrink: 0;
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  background: rgba(0,0,0,0.35);
+  font-size: 0.95rem;
+  color: var(--text-dim, #a7a7a7);
+  letter-spacing: 0.01em;
+  z-index: 2;
+}
+.albums-header strong {
+  color: #fff;
+  font-weight: 700;
+}
+.albums-header .albums-count {
+  color: var(--gold, #d4af37);
+  font-weight: 700;
+}
+.albums-header .albums-sep {
+  color: rgba(255,255,255,0.35);
+  margin: 0 0.35rem;
+}
+.albums-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1rem 1.5rem 2rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 1rem;
+  scrollbar-width: none;
+}
+.albums-list::-webkit-scrollbar { display: none; }
+
+/* Em telas largas, como já estava */
+@media (min-width: 768px) {
+  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
