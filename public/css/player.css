@@ -749,12 +749,7 @@ body.player-page [role="slider"]:focus-visible {
   background: var(--gold-soft);
 }
 
-/* ─── 11. MINI-PLAYER (PMP-01 — mesma pílula do painel administrativo) ───
-   Classes amp-* espelham public/css/admin.css (miniplayer do painel).
-   A pílula é uma VISTA do motor do player (js/miniplayer.js) — visibilidade
-   controlada pelo player.js via style.display.
-   Z-index 850: acima do conteúdo, abaixo dos modais de checkout (900) e do
-   menu de opções das listas (10000). */
+/* ─── 11. MINI-PLAYER (PMP-01 — mesma pílula do painel administrativo) ─── */
 .amp-root {
   position: fixed;
   left: 50%;
@@ -772,7 +767,6 @@ body.player-page [role="slider"]:focus-visible {
   -webkit-font-smoothing: antialiased;
   overflow: visible;
 }
-/* Botões estilo Spotify: cinza → branco no hover; ativo verde + ponto */
 .amp-btn {
   appearance: none;
   border: 0;
@@ -819,7 +813,6 @@ body.player-page [role="slider"]:focus-visible {
 .amp-btn--play svg { width: 18px; height: 18px; }
 .amp-btn--play:active { transform: scale(0.98); }
 
-/* Barra de progresso estilo Spotify: branca, verde no hover, thumb */
 .amp-progress {
   position: absolute;
   top: 0; left: 0; right: 0;
@@ -860,8 +853,6 @@ body.player-page [role="slider"]:focus-visible {
   gap: 10px;
   padding: 14px 14px 12px;
 }
-/* Capa + título/álbum: clique abre a aba player (equivalente do antigo
-   botão "expandir" do mini antigo) */
 .amp-info {
   flex: 1;
   min-width: 0;
@@ -919,7 +910,6 @@ body.player-page [role="slider"]:focus-visible {
   white-space: nowrap;
   overflow: hidden;
 }
-/* Badge PRÉVIA/COMPLETO — informativo (o servidor decide o áudio), sem clique */
 .amp-badge {
   border: 1px solid #d8b45a;
   background: transparent;
@@ -979,7 +969,6 @@ body.player-page [role="slider"]:focus-visible {
 .amp-vol__range:hover::-moz-range-thumb { background: #1ed760; }
 .amp-vol__range:disabled { opacity: 0.4; }
 
-/* Fila expansível */
 .amp-queue {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -1065,6 +1054,7 @@ body.player-page [role="slider"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .amp-btn, .amp-progress__thumb { transition: none; }
 }
+
 /* ─── 12. ESTADO DE BUFFERING ─── */
 .music-player--fullscreen.is-buffering::after {
   content: '';
@@ -1121,7 +1111,6 @@ body.player-page [role="slider"]:focus-visible {
   color: #fff;
 }
 
-/* Ícones do Menu */
 .track-options-menu button svg {
   color: var(--text-dim);
   transition: color 0.2s;
@@ -1131,7 +1120,6 @@ body.player-page [role="slider"]:focus-visible {
   color: #fff;
 }
 
-/* Ações na lista de músicas */
 .music-item-actions {
   display: flex;
   align-items: center;
@@ -1142,7 +1130,6 @@ body.player-page [role="slider"]:focus-visible {
   margin-left: 0.5rem;
 }
 
-/* Botões de ação (Coração, 3 pontinhos) */
 .action-icon {
   background: none;
   border: none;
@@ -1155,11 +1142,11 @@ body.player-page [role="slider"]:focus-visible {
   justify-content: center;
   border-radius: 50%;
   transition: color 0.15s, background 0.15s, transform 0.15s;
-  opacity: 0.6; /* Deixa o botão mais sutil, estilo Spotify */
+  opacity: 0.6;
 }
 
 .music-item:hover .action-icon {
-  opacity: 1; /* Aparece mais no hover da linha */
+  opacity: 1;
 }
 
 .action-icon:hover {
@@ -1239,7 +1226,6 @@ body.player-page [role="slider"]:focus-visible {
   overflow-y: auto;
 }
 
-/* Ajustes no formulário do Modal */
 .playlist-modal .form-group {
   margin-bottom: 0;
 }
@@ -1313,30 +1299,14 @@ body.player-page [role="slider"]:focus-visible {
 
 /* ─── 16. RESPONSIVIDADE ─── */
 @media (max-width: 380px) {
-  .mobile-tabs {
-    gap: 1rem;
-  }
-  .play-btn-large {
-    width: 60px;
-    height: 60px;
-  }
-  .track-title-large {
-    font-size: 1.35rem;
-  }
-  .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  }
-  .album-tracklist-cover {
-    width: 80px;
-    height: 80px;
-  }
-  .controls-main {
-    padding: 0 1rem;
-  }
+  .mobile-tabs { gap: 1rem; }
+  .play-btn-large { width: 60px; height: 60px; }
+  .track-title-large { font-size: 1.35rem; }
+  .albums-list { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .album-tracklist-cover { width: 80px; height: 80px; }
+  .controls-main { padding: 0 1rem; }
   .progress-container,
-  .player-track-info-center {
-    padding: 0 1rem;
-  }
+  .player-track-info-center { padding: 0 1rem; }
 }
 
 @media (min-width: 768px) {
@@ -1344,14 +1314,10 @@ body.player-page [role="slider"]:focus-visible {
     max-width: min(480px, 62dvh);
     max-height: 62dvh;
   }
-  .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  }
+  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 }
 
 @media (min-width: 1024px) {
-  /* Aba Rádio espelha a estrutura da aba Player: capa à esquerda,
-     info/progresso/controles à direita. */
   #tab-player,
   #tab-radio {
     flex-direction: row;
@@ -1359,59 +1325,23 @@ body.player-page [role="slider"]:focus-visible {
     gap: 3rem;
     padding: 2rem 4rem;
   }
-  .player-col--cover {
-    flex: 1;
-    padding: 0;
-    margin-bottom: 0;
-  }
-  .player-col--controls {
-    flex: 1;
-    max-width: 500px;
-    padding: 0;
-  }
-  .player-cover-wrap {
-    max-width: 560px;
-    max-height: 62dvh;
-  }
-  /* O selo da rádio fica solto no topo, sem participar do fluxo em linha. */
+  .player-col--cover { flex: 1; padding: 0; margin-bottom: 0; }
+  .player-col--controls { flex: 1; max-width: 500px; padding: 0; }
+  .player-cover-wrap { max-width: 560px; max-height: 62dvh; }
   .radio-tab-header {
     position: absolute;
-    top: 1.1rem;
-    left: 0;
-    right: 0;
+    top: 1.1rem; left: 0; right: 0;
     margin-bottom: 0;
     justify-content: center;
   }
 }
 
-/* Capa em telas com pouca altura */
 @media (max-height: 700px) and (max-width: 767px) {
-  /* CV-02 (04/12/2026 — "capa grande também com a barra de endereço"):
-     a capa deve ocupar ~95% da largura igual nas telas altas. Para isso
-     o teto sobe para 54dvh E recuperamos espaço vertical dos espaçamentos
-     ao redor dos controles — a capa cresce sem sobrepor nada. */
-  .player-col--cover {
-    flex: 1 1 auto;
-    min-height: 0;
-    margin-bottom: 0.25rem; /* era 0.5rem — doa espaço p/ a capa */
-  }
-
-  .player-cover-wrap {
-    max-width: min(100%, 54dvh);
-    max-height: 54dvh;
-  }
-
-  .player-col--controls {
-    padding-top: 0.25rem; /* era 0.5rem */
-  }
-
-  .player-track-info-center {
-    margin-bottom: 0.25rem; /* era 0.5rem */
-  }
-
-  .progress-container {
-    margin-bottom: 0.25rem; /* era 0.5rem */
-  }
+  .player-col--cover { flex: 1 1 auto; min-height: 0; margin-bottom: 0.25rem; }
+  .player-cover-wrap { max-width: min(100%, 54dvh); max-height: 54dvh; }
+  .player-col--controls { padding-top: 0.25rem; }
+  .player-track-info-center { margin-bottom: 0.25rem; }
+  .progress-container { margin-bottom: 0.25rem; }
 }
 
 /* ─── 17. PREFERÊNCIA DE MOVIMENTO REDUZIDO ─── */
@@ -1431,71 +1361,40 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 /* --- Correções de Layout v33.4 --- */
-
-/* A linha inteira precisa ser um container flexível */
 .music-item {
   display: flex;
   align-items: center;
-  justify-content: space-between; /* Empurra o play-area pra esquerda e as ações pra direita */
+  justify-content: space-between;
   padding: 8px 12px;
   border-radius: 6px;
   transition: background-color 0.2s;
   position: relative;
 }
-
-.music-item:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-/* O novo botão que envolve a capa, o número e o texto */
+.music-item:hover { background-color: rgba(255, 255, 255, 0.1); }
 .music-item-play-area {
   display: flex;
   align-items: center;
-  flex: 1; /* Ocupa todo o espaço esquerdo disponível */
+  flex: 1;
   background: none;
   border: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
   padding: 0;
-  gap: 12px; /* Espaço entre a capa e o texto */
+  gap: 12px;
 }
-
-/* Área dos botões da direita (Curtir, Duração, Opções) */
 .music-item-actions {
   display: flex;
   align-items: center;
-  gap: 16px; /* Espaço entre os botões da direita */
+  gap: 16px;
   margin-left: 16px;
-  flex-shrink: 0; /* Impede que os botões sejam esmagados */
+  flex-shrink: 0;
 }
-
-/* Ajuste fino do texto para não sobrepor o fundo */
-.music-item-info {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.music-item-title {
-  font-weight: 500;
-  font-size: 1rem;
-  color: #fff;
-}
-
-.music-item-artist {
-  font-size: 0.85rem;
-  color: #b3b3b3;
-}
-
-/* Remove o fundo branco padrão do botão de play-area no focus (acessibilidade) */
-.music-item-play-area:focus {
-  outline: none;
-}
-.music-item-play-area:focus-visible {
-  outline: 2px solid var(--green);
-  border-radius: 6px;
-}
+.music-item-info { display: flex; flex-direction: column; justify-content: center; }
+.music-item-title { font-weight: 500; font-size: 1rem; color: #fff; }
+.music-item-artist { font-size: 0.85rem; color: #b3b3b3; }
+.music-item-play-area:focus { outline: none; }
+.music-item-play-area:focus-visible { outline: 2px solid var(--green); border-radius: 6px; }
 
 /* ─── 14. ABA RÁDIO ─── */
 .radio-tab-header {
@@ -1506,6 +1405,11 @@ body.player-page [role="slider"]:focus-visible {
   padding: 0.35rem 0 0.15rem;
   margin-bottom: 0.35rem;
   align-self: center;
+  background: rgba(11, 10, 12, 0.55);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 999px;
+  padding: 0.32rem 0.9rem;
+  backdrop-filter: blur(4px);
 }
 .radio-tab-label {
   font-size: 0.68rem;
@@ -1523,21 +1427,12 @@ body.player-page [role="slider"]:focus-visible {
   animation: radioLivePulse 1.8s ease-out infinite;
   flex-shrink: 0;
 }
-.radio-tab-header {
-  background: rgba(11, 10, 12, 0.55);
-  border: 1px solid rgba(212, 175, 55, 0.28);
-  border-radius: 999px;
-  padding: 0.32rem 0.9rem;
-  backdrop-filter: blur(4px);
-}
 @keyframes radioLivePulse {
   0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
   70% { box-shadow: 0 0 0 9px rgba(229, 72, 77, 0); }
   100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .radio-live-dot { animation: none; }
-}
+@media (prefers-reduced-motion: reduce) { .radio-live-dot { animation: none; } }
 .radio-cover-wrap .album-cover {
   border: 2px solid rgba(212, 175, 55, 0.4);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6), 0 0 0 6px rgba(212, 175, 55, 0.06);
@@ -1603,9 +1498,7 @@ body.player-page [role="slider"]:focus-visible {
   text-underline-offset: 3px;
 }
 
-/* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ───
-   O index estiliza esses blocos via #rentModal (style.css); aqui
-   usamos os mesmos visuais com os ids locais do player. */
+/* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ─── */
 #rentModalPlayer,
 #plansModalPlayer { z-index: 900; }
 
@@ -1653,11 +1546,7 @@ body.player-page [role="slider"]:focus-visible {
 }
 #rentModalPlayer .rent-option-label { font-size: 0.95rem; font-weight: 600; }
 #rentModalPlayer .rent-option-price { font-size: 1.15rem; font-weight: 900; color: var(--gold); }
-#rentModalPlayer .rent-tabs {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
+#rentModalPlayer .rent-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
 #rentModalPlayer .rent-tab {
   flex: 1;
   padding: 0.6rem 1rem;
@@ -1677,11 +1566,7 @@ body.player-page [role="slider"]:focus-visible {
 }
 #rentModalPlayer .rent-tab:disabled { opacity: 0.4; cursor: not-allowed; }
 
-#plansModalPlayer .plans-grid {
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  margin-top: 0;
-}
+#plansModalPlayer .plans-grid { grid-template-columns: 1fr; gap: 1rem; margin-top: 0; }
 #plansModalPlayer .plan-card { padding: 1.4rem 1.3rem; }
 #plansModalPlayer .plan-price { font-size: 1.9rem; margin: 0.5rem 0 0.2rem; }
 #plansModalPlayer .plan-features { margin-bottom: 1.1rem; }
@@ -1699,6 +1584,7 @@ body.player-page [role="slider"]:focus-visible {
   border-radius: 999px;
 }
 
+/* ─── Painel lateral de letras (legado; não usado pelo player v34) ─── */
 .lyrics-panel {
   position: fixed;
   top: 0; right: 0;
@@ -1740,8 +1626,9 @@ body.player-page [role="slider"]:focus-visible {
 }
 .lyrics-empty { color: rgba(255,255,255,0.4); text-align: center; padding: 2rem; }
 
-
-/* ─── LYR-01: linhas da letra sincronizada ─── */
+/* ═══════════════════════════════════════════════════════════
+   LYR-01 — Linhas da letra sincronizada (v34)
+   ═══════════════════════════════════════════════════════════ */
 .lyric-line {
   display: block;
   width: 100%;
@@ -1774,7 +1661,9 @@ body.player-page [role="slider"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* ─── LYR-01: aba Letras com cabeçalho fixo ─── */
+/* ═══════════════════════════════════════════════════════════
+   LYR-01 — Aba Letra com cabeçalho fixo
+   ═══════════════════════════════════════════════════════════ */
 #tab-lyrics {
   display: flex;
   flex-direction: column;
@@ -1800,14 +1689,10 @@ body.player-page [role="slider"]:focus-visible {
   font-size: 0.8rem;
   color: var(--text-dim);
 }
-.lyrics-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  /* mantenha o padding/estilo que você já tem */
-}
 
-/* ─── Cabeçalho da aba Álbuns (contagem dinâmica) ─── */
+/* ═══════════════════════════════════════════════════════════
+   ALB-01 — Aba Álbuns com cabeçalho de contagem dinâmica
+   ═══════════════════════════════════════════════════════════ */
 #tab-albums {
   display: flex;
   flex-direction: column;
@@ -1847,8 +1732,23 @@ body.player-page [role="slider"]:focus-visible {
   scrollbar-width: none;
 }
 .albums-list::-webkit-scrollbar { display: none; }
-
-/* Em telas largas, como já estava */
 @media (min-width: 768px) {
   .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FIX — Resolve conflito de cascade com as seções 7 e 9
+   (height:100% do .lyrics-scroll e padding/overflow das abas)
+   ═══════════════════════════════════════════════════════════ */
+#tab-lyrics .lyrics-scroll,
+#tab-albums .albums-list {
+  height: auto !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+}
+#tab-lyrics,
+#tab-albums {
+  padding: 0 !important;
+  overflow: hidden !important;
 }
