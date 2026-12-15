@@ -851,7 +851,7 @@ function renderArtistHero() {
     }
   }
 
-const settingsBtn = document.getElementById('settingsBtn');
+  const settingsBtn = document.getElementById('settingsBtn');
   if (settingsBtn && settingsBtn.dataset.bound !== '1') {
     settingsBtn.dataset.bound = '1';
     settingsBtn.addEventListener('click', () => {
@@ -861,9 +861,6 @@ const settingsBtn = document.getElementById('settingsBtn');
 
       settingsBtn.classList.toggle('liked', newState);
       settingsBtn.style.color = newState ? '#e63946' : '';
-      settingsBtn.setAttribute('aria-pressed', String(newState));
-      settingsBtn.title = newState ? 'Curtido' : 'Curtir';
-      settingsBtn.setAttribute('aria-label', newState ? 'Curtido' : 'Curtir');
 
       renderArtistStats();
       toast(newState ? 'Você curtiu Joseph Matthos!' : 'Curtida removida.', '❤️');
@@ -872,9 +869,6 @@ const settingsBtn = document.getElementById('settingsBtn');
     if (localStorage.getItem('jm_liked_artist') === '1') {
       settingsBtn.classList.add('liked');
       settingsBtn.style.color = '#e63946';
-      settingsBtn.setAttribute('aria-pressed', 'true');
-      settingsBtn.title = 'Curtido';
-      settingsBtn.setAttribute('aria-label', 'Curtido');
     }
   }
 
