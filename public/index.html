@@ -855,7 +855,7 @@
       if (!document.querySelector('link[data-admin-css]')) {
         var l = document.createElement('link');
         l.rel = 'stylesheet';
-        l.href = 'css/admin.css?v=10.6.0';
+        l.href = 'css/admin.css?v=10.7.0';
         l.setAttribute('data-admin-css', '1');
         document.head.appendChild(l);
       }
@@ -876,15 +876,18 @@
   })();
 </script>
 
-<!-- ─── Admin sidebar drawer (mobile/tablet) — breakpoint 1024px ─── -->
+<!-- ─── Admin sidebar drawer (mobile/tablet) — breakpoint 1200px ─── -->
 <script>
   (function initAdminSidebarDrawer() {
+    const BP = 1200;
     function ready() {
       const sidebar = document.getElementById('adminSidebar');
       const overlay = document.getElementById('adminSidebarOverlay');
       const toggle = document.getElementById('adminMenuToggle');
       const closeBtn = document.getElementById('adminSidebarClose');
       if (!sidebar || !overlay || !toggle) return;
+
+      const isMobile = () => window.matchMedia(`(max-width: ${BP}px)`).matches;
 
       function openMenu() {
         sidebar.classList.add('is-open');
@@ -898,28 +901,29 @@
         toggle.setAttribute('aria-expanded', 'false');
         document.body.classList.remove('admin-menu-open');
       }
-      function toggleMenu() {
-        if (sidebar.classList.contains('is-open')) closeMenu();
-        else openMenu();
+      function syncMode() {
+        if (!isMobile()) closeMenu();
       }
 
-      toggle.addEventListener('click', toggleMenu);
+      toggle.addEventListener('click', () => {
+        if (sidebar.classList.contains('is-open')) closeMenu();
+        else openMenu();
+      });
       overlay.addEventListener('click', closeMenu);
       closeBtn?.addEventListener('click', closeMenu);
 
       sidebar.querySelectorAll('.admin-nav button').forEach(btn => {
         btn.addEventListener('click', () => {
-          if (window.matchMedia('(max-width: 1024px)').matches) closeMenu();
+          if (isMobile()) closeMenu();
         });
       });
 
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeMenu();
-      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
-      window.addEventListener('resize', () => {
-        if (window.innerWidth > 1024) closeMenu();
-      });
+      window.addEventListener('resize', syncMode);
+      window.addEventListener('orientationchange', () => setTimeout(syncMode, 150));
+
+      syncMode();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
     else ready();
