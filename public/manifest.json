@@ -1,0 +1,43 @@
+{
+  "name": "Joseph Matthos",
+  "short_name": "Joseph M.",
+  "description": "Plataforma oficial de Joseph Matthos — discografia, prévias gratuitas, aluguel de faixas e assinatura premium.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0a0c",
+  "theme_color": "#0b0a0c",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    {
+      "src": "/assets/img/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/img/favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/img/favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Player de música",
+      "short_name": "Player",
+      "url": "/player.html",
+      "icons": [{ "src": "/assets/img/favicon-192x192.png", "sizes": "192x192" }]
+    }
+  ]
+}
