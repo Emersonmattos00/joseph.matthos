@@ -3820,8 +3820,7 @@ section[aria-labelledby="destaqueTitle"] {
 /* estado "curtido" (classe .liked que o site.js já aplica) */
 .artist-actions .btn-icon-round.liked,
 .artist-actions .btn-icon-round[aria-pressed="true"] {
-  color: #e63946;
-  border-color: #e63946;
+  color: #34c366;
 }
 
 .artist-actions .btn-icon-round.liked svg path,
