@@ -3510,80 +3510,204 @@ section[aria-labelledby="destaqueTitle"] {
   transform: scale(1.1);
 }
 
-
-/* ─── Artist actions: joinha + compartilhar estilo Spotify ─── */
-.artist-actions {
+/* ═══════════════════════════════════════════════════════════════════
+   NAV-01 — NAVEGAÇÃO DA DISCOGRAFIA
+   Barra de busca + ordenação + "Ver todos" para 37+ álbuns, modo
+   grade completa, arrasto com mouse e foco visível nos cards.
+   ═══════════════════════════════════════════════════════════════════ */
+.disco-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.75rem;
   flex-wrap: wrap;
+  margin: 0 0 1.1rem;
 }
-.artist-actions .btn-icon-round {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid rgba(255,255,255,0.18);
-  background: rgba(255,255,255,0.04);
+.disco-toolbar[hidden],
+.disco-empty[hidden],
+.disco-search-clear[hidden] {
+  display: none !important;
+}
+
+/* Busca */
+.disco-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 230px;
+  max-width: 340px;
+  min-width: 170px;
+  color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  padding: 0.42rem 0.8rem;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.disco-search:focus-within {
+  border-color: rgba(212, 175, 55, 0.6);
+  background: rgba(255, 255, 255, 0.09);
+  color: #d4af37;
+}
+.disco-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
   color: #fff;
+  font-size: 0.86rem;
+  margin-left: 0.5rem;
+}
+.disco-search input::placeholder { color: rgba(255, 255, 255, 0.38); }
+.disco-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.disco-search-clear {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-left: 0.35rem;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background .15s, color .15s, transform .15s, border-color .15s;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s;
 }
-.artist-actions .btn-icon-round:hover {
-  background: rgba(255,255,255,0.12);
-  border-color: rgba(255,255,255,0.35);
-  transform: scale(1.04);
+.disco-search-clear:hover { background: rgba(212, 175, 55, 0.55); }
+
+/* Chips de ordenação */
+.disco-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
 }
-.artist-actions .artist-like-btn[aria-pressed="true"] {
-  background: var(--accent, #d4af37);
-  border-color: var(--accent, #d4af37);
-  color: #0b0a0c;
+.disco-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.34rem 0.8rem;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
-.artist-actions .artist-like-btn[aria-pressed="true"]:hover {
-  background: var(--accent-soft, #e6c05a);
+.disco-chip:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.06);
 }
-.artist-actions .artist-share-btn:hover {
-  color: var(--accent, #d4af37);
-  border-color: var(--accent, #d4af37);
+.disco-chip.is-active {
+  background: rgba(212, 175, 55, 0.14);
+  border-color: rgba(212, 175, 55, 0.55);
+  color: #d4af37;
+}
+.disco-chip:focus-visible {
+  outline: 2px solid rgba(212, 175, 55, 0.7);
+  outline-offset: 2px;
 }
 
-/* ─── Botões redondos do hero (joinha + compartilhar) ─── */
-.artist-actions .btn-icon-round {
-  width: 44px !important;
-  height: 44px !important;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 !important;
-  border-radius: 50%;
-  border: 1px solid rgba(255,255,255,0.22);
-  background: rgba(255,255,255,0.06);
-  color: #fff;
-  display: inline-flex !important;
+/* Contador */
+.disco-count {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.45);
+  white-space: nowrap;
+}
+
+/* Botão "Ver todos" */
+.disco-toggle {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  gap: 0.45rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.4rem 0.9rem;
+  border-radius: 18px;
   cursor: pointer;
-  transition: background .15s, border-color .15s, color .15s, transform .15s;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
-.artist-actions .btn-icon-round:hover {
-  background: rgba(255,255,255,0.14);
-  border-color: rgba(255,255,255,0.4);
-  transform: scale(1.04);
+.disco-toggle:hover {
+  background: rgba(212, 175, 55, 0.14);
+  border-color: rgba(212, 175, 55, 0.5);
+  color: #d4af37;
 }
-.artist-actions .btn-icon-round svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  color: currentColor;
-  stroke: currentColor;
-  fill: none;
+.disco-toggle[aria-pressed="true"] {
+  background: rgba(212, 175, 55, 0.18);
+  border-color: rgba(212, 175, 55, 0.6);
+  color: #d4af37;
 }
-.artist-actions .btn-icon-round[aria-pressed="true"] {
-  background: var(--accent, #d4af37);
-  border-color: var(--accent, #d4af37);
-  color: #0b0a0c;
+.disco-toggle:focus-visible {
+  outline: 2px solid rgba(212, 175, 55, 0.7);
+  outline-offset: 2px;
 }
-.artist-actions .btn-icon-round[aria-pressed="true"] svg {
-  stroke: currentColor;
+
+/* Estado vazio da busca */
+.disco-empty {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.9rem;
+  text-align: center;
+  padding: 1.8rem 0 1.2rem;
+}
+
+/* Arrastar o carrossel com o mouse */
+.amz-carousel-track.is-dragging {
+  cursor: grabbing !important;
+  scroll-behavior: auto !important;
+  scroll-snap-type: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.amz-carousel-track.is-dragging * { cursor: grabbing !important; }
+
+/* Cards da discografia: teclado acessível */
+.secao-disco .spotify-card:focus-visible,
+.amz-carousel-track .spotify-card:focus-visible,
+#secao-lancamentos .spotify-card:focus-visible {
+  outline: 2px solid rgba(212, 175, 55, 0.75);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* Modo grade — "Ver todos": o mesmo track vira grade com linhas */
+#secao-lancamentos.disco-grid-mode .section-amz-nav { display: none; }
+#secao-lancamentos.disco-grid-mode .amz-carousel-track {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: hidden;
+  scroll-snap-type: none;
+  row-gap: 1.4rem;
+  padding-bottom: 0.5rem;
+}
+#secao-lancamentos.disco-grid-mode .amz-carousel-track > * {
+  scroll-snap-align: none;
+}
+
+/* Responsivo */
+@media (max-width: 720px) {
+  .disco-toolbar { gap: 0.55rem; }
+  .disco-search {
+    order: -1;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .disco-count { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  /* Grade "Ver todos" em 2 colunas no celular */
+  #secao-lancamentos.disco-grid-mode .amz-carousel-track > * {
+    width: calc(50% - 0.5rem) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
 }
