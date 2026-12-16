@@ -1,21 +1,22 @@
 'use strict';
 
 /* ============================================================
-   API: /api/auth — Autenticação (v17)
+   API: /api/auth — Autenticação (v15 — FINAL DEFINITIVO)
    ------------------------------------------------------------
-   Correções v17:
-   - handleRefresh: bloqueia usuário anonimizado (@deleted.local)
-   - handleRefresh: rate limit por usuário além do IP
-   - handleLogoutAll: exige confirmação de senha
-   - audit?.() permanece fire-and-forget (aceita perda ocasional)
+   Correção sobre v14:
+   - P1: isLegacy reavaliado dentro da transação após lock
+   ------------------------------------------------------------
+   FIM DA ITERAÇÃO ISOLADA. Próximos passos exigem:
+   - api/_lib.js: validar sid ativo, propagar erro de DB, HMAC
+   - src/schema.js: confirmar colunas
+   - endpoint de reset de senha: usar mesmo lock
    ============================================================ */
 
 const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const { eq, and, isNull, gt, inArray, sql, asc, ne } = require('drizzle-orm');
 const { db } = require('./_db');
-const { users, refreshTokens, rentals, tracks } = require('../src/schema.js');
-
+const { users, refreshTokens } = require('../src/schema.js');
 const {
   getAuthUser,
   checkOrigin,
@@ -35,61 +36,36 @@ const {
 } = require('./_lib');
 
 // ─────────────────────────────────────────────────────────────
-// CONFIGURAÇÃO
+// CONFIG
 // ─────────────────────────────────────────────────────────────
-
 const ACCESS_TTL = '15m';
 
 if (!Number.isInteger(REFRESH_MAX_AGE) || REFRESH_MAX_AGE <= 0) {
   throw new Error('[auth] REFRESH_MAX_AGE inválido em _lib.js.');
 }
-
 const REFRESH_TTL_MS = REFRESH_MAX_AGE * 1000;
 
 const MAX_SESSIONS = 5;
-
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
 const SCRYPT_HASH_HEX_LEN = SCRYPT_KEYLEN * 2;
 const SCRYPT_SALT_HEX_LEN = SCRYPT_SALT_BYTES * 2;
-
 const REFRESH_TOKEN_RE = /^[A-Za-z0-9_-]{60,80}$/;
-
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_NAME_LEN = 100;
 const MAX_EMAIL_LEN = 254;
 const MAX_PASSWORD_LEN = 200;
 const MIN_PASSWORD_LEN = 8;
-
+const MAX_USER_AGENT_LEN = 512;
 const DEFAULT_ROLE = 'CUSTOMER';
 
-const RL_SIGNUP = {
-  max: 5,
-  windowMs: 15 * 60 * 1000,
-};
-
-const RL_LOGIN = {
-  max: 10,
-  windowMs: 15 * 60 * 1000,
-};
-
-const RL_REFRESH = {
-  max: 30,
-  windowMs: 15 * 60 * 1000,
-};
-
-// Correção v17: rate limit específico para refresh por usuário.
-const RL_REFRESH_USER = {
-  max: 20,
-  windowMs: 15 * 60 * 1000,
-};
+const RL_SIGNUP = { max: 5, windowMs: 15 * 60 * 1000 };
+const RL_LOGIN = { max: 10, windowMs: 15 * 60 * 1000 };
+const RL_REFRESH = { max: 30, windowMs: 15 * 60 * 1000 };
 
 if (!JWT_ISSUER || !JWT_AUDIENCE) {
   throw new Error('[auth] JWT_ISSUER/JWT_AUDIENCE ausentes em _lib.js.');
 }
-
 const ISSUER = JWT_ISSUER;
 const AUDIENCE = JWT_AUDIENCE;
 
@@ -106,67 +82,28 @@ const DUMMY_PASSWORD_HASH = (() => {
 // ─────────────────────────────────────────────────────────────
 // CLASSIFICAÇÃO DE ERROS
 // ─────────────────────────────────────────────────────────────
-
 const NETWORK_ERR_CODES = new Set([
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'ENOTFOUND',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'EPIPE',
-  'EAI_AGAIN',
-  '57P01',
-  '57P02',
-  '57P03',
+  'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNRESET',
+  'EHOSTUNREACH', 'EPIPE', 'EAI_AGAIN',
+  '57P01', '57P02', '57P03',
   '53300',
 ]);
-
-// Drizzle envolve erros do PostgreSQL (DrizzleQueryError): código/constraint
-// reais ficam em err.cause — e dentro de db.transaction o erro vem com DUAS
-// camadas de embrulho. Percorre a cadeia de causes até achar o .code do pg.
-function pgErrorOf(err) {
-  let current = err;
-  let prev = {};
-  for (let depth = 0; current && depth < 5; depth++) {
-    if (current.code) return current;
-    prev = current;
-    current = current.cause;
-  }
-  return prev.cause || prev;
-}
 
 function isDbUnavailable(err) {
   let current = err;
   for (let depth = 0; current && depth < 5; depth++) {
     const code = String(current.code || '');
-    // FIX 07/12/2026 ("não loga"): DATABASE_NOT_CONFIGURED é lançado pelo
-    // stub de degradação do _db.js quando DATABASE_URL não está definida no
-    // ambiente. Antes caía no 500 genérico ("Erro interno") — o usuário não
-    // tinha como saber que era configuração ausente. Agora responde 503
-    // claro, em linha com a filosofia DB-01 (config ausente ≠ bug de código).
-    if (code === 'DATABASE_NOT_CONFIGURED') return true;
     if (NETWORK_ERR_CODES.has(code)) return true;
     if (/^08[0-9A-Z]{3}$/i.test(code)) return true;
-    if (
-      current.name === 'NeonDbError' &&
-      /connect|network|timeout/i.test(current.message || '')
-    ) {
-      return true;
-    }
+    if (current.name === 'NeonDbError' && /connect|network|timeout/i.test(current.message || '')) return true;
     current = current.cause;
   }
   return false;
 }
 
-function isAnonymizedUser(user) {
-  if (!user || typeof user.email !== 'string') return false;
-  return user.email.endsWith('@deleted.local');
-}
-
 // ─────────────────────────────────────────────────────────────
 // HELPERS
 // ─────────────────────────────────────────────────────────────
-
 function getJwtSecret() {
   const secret = String(process.env.JWT_SECRET || '').trim();
   if (!secret || secret.length < 32) {
@@ -177,9 +114,7 @@ function getJwtSecret() {
   return secret;
 }
 
-function assertJwtConfig() {
-  getJwtSecret();
-}
+function assertJwtConfig() { getJwtSecret(); }
 
 function getSessionVersion(user) {
   const raw = user?.sessionVersion;
@@ -210,12 +145,7 @@ function signAccessToken(user, sessionId) {
       sid: sessionId,
     },
     getJwtSecret(),
-    {
-      algorithm: 'HS256',
-      expiresIn: ACCESS_TTL,
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    }
+    { algorithm: 'HS256', expiresIn: ACCESS_TTL, issuer: ISSUER, audience: AUDIENCE }
   );
 }
 
@@ -236,9 +166,7 @@ function parseBody(req) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { return null; }
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return null;
-  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   return body;
 }
 
@@ -256,8 +184,7 @@ async function revokeRefreshSafe(userId, rawRefreshToken) {
   if (!userId || !rawRefreshToken) return false;
   try {
     const tokenHash = hashRefreshToken(rawRefreshToken);
-    const result = await db
-      .update(refreshTokens)
+    const result = await db.update(refreshTokens)
       .set({ revokedAt: new Date().toISOString() })
       .where(and(
         eq(refreshTokens.userId, userId),
@@ -282,44 +209,37 @@ function safeSetAuthCookies(res, session, operation) {
   }
 }
 
-function normalizeEmail(value) {
-  return String(value).trim().toLowerCase();
+function normalizeEmail(v) { return String(v).trim().toLowerCase(); }
+
+function isValidEmail(v) {
+  return typeof v === 'string' && v.length > 0 && v.length <= MAX_EMAIL_LEN
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
-function isValidEmail(value) {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= MAX_EMAIL_LEN &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-  );
-}
-
-function isValidName(value) {
-  if (typeof value !== 'string') return false;
-  const normalized = value.trim();
-  if (!normalized || normalized.length > MAX_NAME_LEN) return false;
-  if (/[\u0000-\u001F\u007F]/.test(normalized)) return false;
+function isValidName(v) {
+  if (typeof v !== 'string') return false;
+  const t = v.trim();
+  if (!t || t.length > MAX_NAME_LEN) return false;
+  if (/[\u0000-\u001F\u007F]/.test(t)) return false;
   return true;
 }
 
-function isValidPassword(value) {
-  return (
-    typeof value === 'string' &&
-    value.length >= MIN_PASSWORD_LEN &&
-    value.length <= MAX_PASSWORD_LEN
-  );
+function isValidPassword(v) {
+  return typeof v === 'string' && v.length >= MIN_PASSWORD_LEN && v.length <= MAX_PASSWORD_LEN;
+}
+
+function trimUserAgent(ua) {
+  if (typeof ua !== 'string') return null;
+  return ua.slice(0, MAX_USER_AGENT_LEN);
 }
 
 // ─────────────────────────────────────────────────────────────
 // SENHAS
 // ─────────────────────────────────────────────────────────────
-
 function scryptAsync(password, salt, keylen) {
   return new Promise((resolve, reject) => {
     crypto.scrypt(password, salt, keylen, (err, derived) => {
-      if (err) reject(err);
-      else resolve(derived);
+      if (err) reject(err); else resolve(derived);
     });
   });
 }
@@ -333,6 +253,7 @@ async function hashPassword(password) {
 async function verifyPassword(password, stored) {
   if (typeof password !== 'string' || !isValidPassword(password)) return false;
   if (typeof stored !== 'string') return false;
+
   const parts = stored.split('$');
   if (parts.length !== 3) return false;
   if (parts[0] !== 'scrypt') return false;
@@ -340,10 +261,12 @@ async function verifyPassword(password, stored) {
   if (parts[2].length !== SCRYPT_HASH_HEX_LEN) return false;
   if (!/^[0-9a-f]+$/i.test(parts[1])) return false;
   if (!/^[0-9a-f]+$/i.test(parts[2])) return false;
+
   const salt = Buffer.from(parts[1], 'hex');
   const expected = Buffer.from(parts[2], 'hex');
   if (salt.length !== SCRYPT_SALT_BYTES) return false;
   if (expected.length !== SCRYPT_KEYLEN) return false;
+
   const derived = await scryptAsync(password, salt, SCRYPT_KEYLEN);
   return crypto.timingSafeEqual(derived, expected);
 }
@@ -351,44 +274,32 @@ async function verifyPassword(password, stored) {
 // ─────────────────────────────────────────────────────────────
 // PLANO
 // ─────────────────────────────────────────────────────────────
-
 async function resolvePlan(userId) {
   let plan = 'free';
   let planDegraded = false;
   try {
     const result = await getPlanForUserDetailed(userId);
-    if (result?.degraded) {
-      planDegraded = true;
-    } else if (result && VALID_PLANS.has(result.plan)) {
-      plan = result.plan;
-    }
-  } catch {
-    planDegraded = true;
-  }
+    if (result?.degraded) planDegraded = true;
+    else if (result && VALID_PLANS.has(result.plan)) plan = result.plan;
+  } catch { planDegraded = true; }
   return { plan, planDegraded };
 }
 
 // ─────────────────────────────────────────────────────────────
 // RATE LIMIT
 // ─────────────────────────────────────────────────────────────
-
 function rateUnavailable(results) {
-  return results.some((result) => (
-    result && (
-      result.reason === 'rate_limit_unavailable' ||
-      result.reason === 'rate_limit_error' ||
-      result.reason === 'internal_error'
-    )
+  return results.some(r => r && (
+    r.reason === 'rate_limit_unavailable' ||
+    r.reason === 'rate_limit_error' ||
+    r.reason === 'internal_error'
   ));
 }
 
 function rateLimited(results) {
-  return results.some((result) => (
-    result &&
-    result.limited === true &&
-    result.reason !== 'rate_limit_unavailable' &&
-    result.reason !== 'rate_limit_error'
-  ));
+  return results.some(r => r && r.limited === true
+    && r.reason !== 'rate_limit_unavailable'
+    && r.reason !== 'rate_limit_error');
 }
 
 async function applyRateLimit(res, buckets) {
@@ -399,20 +310,13 @@ async function applyRateLimit(res, buckets) {
       )
     );
     if (rateUnavailable(results)) {
-      return sendJson(res, 503, {
-        ok: false,
-        error: 'Serviço temporariamente indisponível.',
-      });
+      return sendJson(res, 503, { ok: false, error: 'Serviço temporariamente indisponível.' });
     }
     if (rateLimited(results)) {
-      const limited = results.find((r) => r && r.limited === true) || {};
-      const retryAfterMs =
-        typeof limited.retryAfterMs === 'number' && limited.retryAfterMs > 0
-          ? limited.retryAfterMs
-          : null;
-      if (retryAfterMs) {
-        res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
-      }
+      const limited = results.find(r => r && r.limited === true) || {};
+      const retryAfterMs = typeof limited.retryAfterMs === 'number' && limited.retryAfterMs > 0
+        ? limited.retryAfterMs : null;
+      if (retryAfterMs) res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
       return sendJson(res, 429, {
         ok: false,
         error: 'Muitas tentativas. Tente novamente em instantes.',
@@ -421,32 +325,23 @@ async function applyRateLimit(res, buckets) {
     }
     return null;
   } catch {
-    return sendJson(res, 503, {
-      ok: false,
-      error: 'Serviço temporariamente indisponível.',
-    });
+    return sendJson(res, 503, { ok: false, error: 'Serviço temporariamente indisponível.' });
   }
 }
 
 // ─────────────────────────────────────────────────────────────
 // SESSÕES
 // ─────────────────────────────────────────────────────────────
-
 async function acquireUserLock(tx, userId) {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${String(userId)}))`
-  );
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${String(userId)}))`);
 }
 
-async function createRefreshTokenLocked(tx, userId, sessionId) {
+async function createRefreshTokenLocked(tx, userId, sessionId, meta) {
   const now = new Date();
   const nowIso = now.toISOString();
 
   const sessions = await tx
-    .select({
-      id: refreshTokens.id,
-      createdAt: refreshTokens.createdAt,
-    })
+    .select({ id: refreshTokens.id, createdAt: refreshTokens.createdAt })
     .from(refreshTokens)
     .where(and(
       eq(refreshTokens.userId, userId),
@@ -457,10 +352,9 @@ async function createRefreshTokenLocked(tx, userId, sessionId) {
 
   if (sessions.length >= MAX_SESSIONS) {
     const toRevoke = sessions.slice(0, sessions.length - MAX_SESSIONS + 1);
-    const ids = toRevoke.map((session) => session.id);
+    const ids = toRevoke.map(s => s.id);
     if (ids.length) {
-      await tx.update(refreshTokens)
-        .set({ revokedAt: nowIso })
+      await tx.update(refreshTokens).set({ revokedAt: nowIso })
         .where(inArray(refreshTokens.id, ids));
     }
   }
@@ -475,6 +369,8 @@ async function createRefreshTokenLocked(tx, userId, sessionId) {
     sessionId,
     tokenHash,
     expiresAt,
+    ip: meta.ip || null,
+    userAgent: meta.userAgent || null,
     createdAt: nowIso,
   });
 
@@ -482,19 +378,13 @@ async function createRefreshTokenLocked(tx, userId, sessionId) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// CADASTRO
+// HANDLERS
 // ─────────────────────────────────────────────────────────────
-
 async function handleSignup(req, res) {
   const body = parseBody(req);
-  if (!body) {
-    return sendJson(res, 400, { ok: false, error: 'Payload inválido.' });
-  }
-  if (
-    typeof body.name !== 'string' ||
-    typeof body.email !== 'string' ||
-    typeof body.password !== 'string'
-  ) {
+  if (!body) return sendJson(res, 400, { ok: false, error: 'Payload inválido.' });
+
+  if (typeof body.name !== 'string' || typeof body.email !== 'string' || typeof body.password !== 'string') {
     return sendJson(res, 400, { ok: false, error: 'Dados de cadastro inválidos.' });
   }
 
@@ -502,20 +392,12 @@ async function handleSignup(req, res) {
   const email = normalizeEmail(body.email);
   const password = body.password;
 
-  if (!isValidName(name)) {
-    return sendJson(res, 400, { ok: false, error: 'Nome inválido.' });
-  }
-  if (!isValidEmail(email)) {
-    return sendJson(res, 400, { ok: false, error: 'E-mail inválido.' });
-  }
-  if (!isValidPassword(password)) {
-    return sendJson(res, 400, { ok: false, error: 'Senha inválida.' });
-  }
+  if (!isValidName(name)) return sendJson(res, 400, { ok: false, error: 'Nome inválido.' });
+  if (!isValidEmail(email)) return sendJson(res, 400, { ok: false, error: 'E-mail inválido.' });
+  if (!isValidPassword(password)) return sendJson(res, 400, { ok: false, error: 'Senha inválida.' });
 
   const ip = clientIp(req);
-  if (!ip) {
-    return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
-  }
+  if (!ip) return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
   const ipHash = hashRateLimitKey(ip);
 
   if (await applyRateLimit(res, [
@@ -524,14 +406,11 @@ async function handleSignup(req, res) {
   ])) return;
 
   try { assertJwtConfig(); }
-  catch {
-    return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' });
-  }
+  catch { return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' }); }
 
   let passwordHash;
-  try {
-    passwordHash = await hashPassword(password);
-  } catch (err) {
+  try { passwordHash = await hashPassword(password); }
+  catch (err) {
     console.error('[auth][signup] hash falhou:', err.code || err.message);
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
@@ -543,54 +422,34 @@ async function handleSignup(req, res) {
 
   try {
     await db.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.email, email))
-        .limit(1);
+      const [existing] = await tx.select({ id: users.id }).from(users)
+        .where(eq(users.email, email)).limit(1);
+      if (existing) { const err = new Error('EMAIL_TAKEN'); err.code = 'EMAIL_TAKEN'; throw err; }
 
-      if (existing) {
-        const err = new Error('EMAIL_TAKEN');
-        err.code = 'EMAIL_TAKEN';
-        throw err;
-      }
-
-      const nowIso = new Date().toISOString();
-
-      const [insertedUser] = await tx
-        .insert(users)
-        .values({
-          id: crypto.randomUUID(),
-          name,
-          email,
-          passwordHash,
-          role: DEFAULT_ROLE,
-          sessionVersion: 0,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .returning({
-          id: users.id,
-          email: users.email,
-          role: users.role,
-          name: users.name,
-          sessionVersion: users.sessionVersion,
-        });
+      const [insertedUser] = await tx.insert(users).values({
+        id: crypto.randomUUID(),
+        name, email, passwordHash,
+        role: DEFAULT_ROLE,
+        sessionVersion: 0,
+        createdAt: new Date().toISOString(),
+      }).returning({
+        id: users.id, email: users.email, role: users.role,
+        name: users.name, sessionVersion: users.sessionVersion,
+      });
 
       createdUserId = insertedUser.id;
       accessToken = signAccessToken(insertedUser, sessionId);
-      await acquireUserLock(tx, insertedUser.id);
 
-      const created = await createRefreshTokenLocked(tx, insertedUser.id, sessionId);
+      await acquireUserLock(tx, insertedUser.id);
+      const created = await createRefreshTokenLocked(tx, insertedUser.id, sessionId, {
+        ip, userAgent: trimUserAgent(req.headers['user-agent']),
+      });
       refreshRaw = created.raw;
     });
   } catch (err) {
-    if (err.code === 'EMAIL_TAKEN') {
-      return sendJson(res, 409, { ok: false, error: 'E-mail já cadastrado.' });
-    }
-    const pge = pgErrorOf(err);
-    if (pge.code === '23505') {
-      const constraint = String(pge.constraint || pge.detail || '').toLowerCase();
+    if (err.code === 'EMAIL_TAKEN') return sendJson(res, 409, { ok: false, error: 'E-mail já cadastrado.' });
+    if (err.code === '23505') {
+      const constraint = String(err.constraint || err.detail || '').toLowerCase();
       if (constraint.includes('email') || constraint.includes('users_email')) {
         return sendJson(res, 409, { ok: false, error: 'E-mail já cadastrado.' });
       }
@@ -613,47 +472,28 @@ async function handleSignup(req, res) {
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 
-  const cookiesOk = safeSetAuthCookies(res, {
-    access_token: accessToken,
-    refresh_token: refreshRaw,
-  }, 'signup');
-
+  const cookiesOk = safeSetAuthCookies(
+    res,
+    { access_token: accessToken, refresh_token: refreshRaw },
+    'signup'
+  );
   if (!cookiesOk) {
     const revoked = await revokeRefreshSafe(createdUserId, refreshRaw);
-    if (!revoked) {
-      console.error('[auth][signup] CRÍTICO: refresh órfão não revogado');
-    }
-    return sendJson(res, 503, {
-      ok: false,
-      error: 'Não foi possível iniciar sessão. Tente novamente.',
-    });
+    if (!revoked) console.error('[auth][signup] CRÍTICO: refresh órfão não revogado');
+    return sendJson(res, 503, { ok: false, error: 'Não foi possível iniciar sessão. Tente novamente.' });
   }
 
   const { plan, planDegraded } = await resolvePlan(createdUserId);
-
   audit?.('auth.signup', { userId: createdUserId, ip, success: true });
 
-  return sendJson(res, 201, {
-    ok: true,
-    accessToken,
-    plan,
-    planDegraded,
-  });
+  return sendJson(res, 201, { ok: true, accessToken, plan, planDegraded });
 }
-
-// ─────────────────────────────────────────────────────────────
-// LOGIN
-// ─────────────────────────────────────────────────────────────
 
 async function handleLogin(req, res) {
   const body = parseBody(req);
-  if (!body) {
-    return sendJson(res, 400, { ok: false, error: 'Payload inválido.' });
-  }
-  if (
-    typeof body.email !== 'string' ||
-    typeof body.password !== 'string'
-  ) {
+  if (!body) return sendJson(res, 400, { ok: false, error: 'Payload inválido.' });
+
+  if (typeof body.email !== 'string' || typeof body.password !== 'string') {
     return sendJson(res, 400, { ok: false, error: 'Credenciais inválidas.' });
   }
 
@@ -665,9 +505,7 @@ async function handleLogin(req, res) {
   }
 
   const ip = clientIp(req);
-  if (!ip) {
-    return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
-  }
+  if (!ip) return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
   const ipHash = hashRateLimitKey(ip);
 
   if (await applyRateLimit(res, [
@@ -676,25 +514,18 @@ async function handleLogin(req, res) {
   ])) return;
 
   try { assertJwtConfig(); }
-  catch {
-    return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' });
-  }
+  catch { return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' }); }
 
   let user = null;
-
   try {
-    const [row] = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        role: users.role,
-        passwordHash: users.passwordHash,
-        sessionVersion: users.sessionVersion,
-      })
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
+    const [row] = await db.select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      passwordHash: users.passwordHash,
+      sessionVersion: users.sessionVersion,
+    }).from(users).where(eq(users.email, email)).limit(1);
     user = row || null;
   } catch (err) {
     if (isDbUnavailable(err)) {
@@ -706,7 +537,6 @@ async function handleLogin(req, res) {
   }
 
   let passwordOk = false;
-
   try {
     passwordOk = user
       ? await verifyPassword(password, user.passwordHash)
@@ -717,28 +547,11 @@ async function handleLogin(req, res) {
   }
 
   if (!user || !passwordOk) {
-    audit?.('auth.login.failed', {
-      email,
-      ip,
-      success: false,
-      reason: 'invalid_credentials',
-    });
-    return sendJson(res, 401, { ok: false, error: 'Credenciais inválidas.' });
-  }
-
-  // Correção v17: usuário anonimizado não pode logar.
-  if (isAnonymizedUser(user)) {
-    audit?.('auth.login.failed', {
-      email,
-      ip,
-      success: false,
-      reason: 'user_deleted',
-    });
+    audit?.('auth.login.failed', { email, ip, success: false, reason: 'invalid_credentials' });
     return sendJson(res, 401, { ok: false, error: 'Credenciais inválidas.' });
   }
 
   const expectedPasswordHash = user.passwordHash;
-
   let accessToken = null;
   let refreshRaw = null;
   let freshUser = null;
@@ -748,39 +561,33 @@ async function handleLogin(req, res) {
     await db.transaction(async (tx) => {
       await acquireUserLock(tx, user.id);
 
-      const [fu] = await tx
-        .select({
-          id: users.id,
-          email: users.email,
-          role: users.role,
-          name: users.name,
-          sessionVersion: users.sessionVersion,
-          passwordHash: users.passwordHash,
-        })
-        .from(users)
-        .where(eq(users.id, user.id))
-        .limit(1);
+      const [fu] = await tx.select({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        name: users.name,
+        sessionVersion: users.sessionVersion,
+        passwordHash: users.passwordHash,
+      }).from(users).where(eq(users.id, user.id)).limit(1);
 
       if (!fu) {
         const err = new Error('USER_NOT_FOUND');
         err.code = 'USER_NOT_FOUND';
         throw err;
       }
+
       if (fu.passwordHash !== expectedPasswordHash) {
         const err = new Error('PASSWORD_CHANGED');
         err.code = 'PASSWORD_CHANGED';
-        throw err;
-      }
-      if (isAnonymizedUser(fu)) {
-        const err = new Error('USER_DELETED');
-        err.code = 'USER_DELETED';
         throw err;
       }
 
       freshUser = fu;
       accessToken = signAccessToken(fu, sessionId);
 
-      const created = await createRefreshTokenLocked(tx, fu.id, sessionId);
+      const created = await createRefreshTokenLocked(tx, fu.id, sessionId, {
+        ip, userAgent: trimUserAgent(req.headers['user-agent']),
+      });
       refreshRaw = created.raw;
     });
   } catch (err) {
@@ -788,17 +595,8 @@ async function handleLogin(req, res) {
       console.error('[auth][login] sessionVersion inválido no banco');
       return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
     }
-    if (
-      err.code === 'USER_NOT_FOUND' ||
-      err.code === 'PASSWORD_CHANGED' ||
-      err.code === 'USER_DELETED'
-    ) {
-      audit?.('auth.login.failed', {
-        email,
-        ip,
-        success: false,
-        reason: err.code.toLowerCase(),
-      });
+    if (err.code === 'USER_NOT_FOUND' || err.code === 'PASSWORD_CHANGED') {
+      audit?.('auth.login.failed', { email, ip, success: false, reason: err.code.toLowerCase() });
       return sendJson(res, 401, { ok: false, error: 'Credenciais inválidas.' });
     }
     if (isDbUnavailable(err)) {
@@ -809,24 +607,18 @@ async function handleLogin(req, res) {
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 
-  const cookiesOk = safeSetAuthCookies(res, {
-    access_token: accessToken,
-    refresh_token: refreshRaw,
-  }, 'login');
-
+  const cookiesOk = safeSetAuthCookies(
+    res,
+    { access_token: accessToken, refresh_token: refreshRaw },
+    'login'
+  );
   if (!cookiesOk) {
     const revoked = await revokeRefreshSafe(user.id, refreshRaw);
-    if (!revoked) {
-      console.error('[auth][login] CRÍTICO: refresh órfão não revogado');
-    }
-    return sendJson(res, 503, {
-      ok: false,
-      error: 'Não foi possível iniciar sessão. Tente novamente.',
-    });
+    if (!revoked) console.error('[auth][login] CRÍTICO: refresh órfão não revogado');
+    return sendJson(res, 503, { ok: false, error: 'Não foi possível iniciar sessão. Tente novamente.' });
   }
 
   const { plan, planDegraded } = await resolvePlan(user.id);
-
   audit?.('auth.login.success', { userId: user.id, ip, success: true });
 
   return sendJson(res, 200, {
@@ -838,55 +630,39 @@ async function handleLogin(req, res) {
       email: freshUser.email,
       role: freshUser.role,
     },
-    plan,
-    planDegraded,
+    plan, planDegraded,
   });
 }
 
-// ─────────────────────────────────────────────────────────────
-// RENOVAÇÃO DE SESSÃO
-// ─────────────────────────────────────────────────────────────
-
 async function handleRefresh(req, res) {
   const raw = getRefreshToken(req);
-
   if (!isValidRefreshTokenFormat(raw)) {
     clearAuthCookies(res);
     return sendJson(res, 401, { ok: false, error: 'Sessão inválida.' });
   }
 
   const ip = clientIp(req);
-  if (!ip) {
-    return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
-  }
+  if (!ip) return sendJson(res, 400, { ok: false, error: 'Origem não identificada.' });
   const ipHash = hashRateLimitKey(ip);
 
-  if (await applyRateLimit(res, [
-    { bucket: `refresh:ip:${ipHash}`, ...RL_REFRESH },
-  ])) return;
+  if (await applyRateLimit(res, [{ bucket: `refresh:ip:${ipHash}`, ...RL_REFRESH }])) return;
 
   try { assertJwtConfig(); }
-  catch {
-    return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' });
-  }
+  catch { return sendJson(res, 500, { ok: false, error: 'Configuração de autenticação inválida.' }); }
 
   const tokenHash = hashRefreshToken(raw);
-  let row = null;
 
+  let row = null;
   try {
-    const [result] = await db
-      .select({
-        id: refreshTokens.id,
-        userId: refreshTokens.userId,
-        sessionId: refreshTokens.sessionId,
-        expiresAt: refreshTokens.expiresAt,
-        revokedAt: refreshTokens.revokedAt,
-        replacedAt: refreshTokens.replacedAt,
-      })
-      .from(refreshTokens)
-      .where(eq(refreshTokens.tokenHash, tokenHash))
-      .limit(1);
-    row = result || null;
+    const [r] = await db.select({
+      id: refreshTokens.id,
+      userId: refreshTokens.userId,
+      sessionId: refreshTokens.sessionId,
+      expiresAt: refreshTokens.expiresAt,
+      revokedAt: refreshTokens.revokedAt,
+      replacedAt: refreshTokens.replacedAt,
+    }).from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
+    row = r || null;
   } catch (err) {
     if (isDbUnavailable(err)) {
       console.error('[auth][refresh] DB indisponível:', err.code);
@@ -904,98 +680,36 @@ async function handleRefresh(req, res) {
 
   if (row.revokedAt) {
     const reason = row.replacedAt ? 'REFRESH_RACE' : 'REFRESH_REVOKED';
-
-    // S-03 (auditoria 03/12/2026): reuso de token JÁ REVOGADO sem replacement
-    // é sinal clássico de roubo de cookie. Kill da família: revoga TODOS os
-    // refresh tokens do usuário e bumpa a sessionVersion (access tokens de
-    // 15 min morrem na próxima requisição). REFRESH_RACE (replacedAt
-    // definido há instantes, duas abas concorrentes) continua 401 suave —
-    // revogar a família aqui derrubaria sessões legítimas.
-    if (reason === 'REFRESH_REVOKED') {
-      try {
-        await db.transaction(async (tx) => {
-          await acquireUserLock(tx, row.userId);
-
-          await tx.update(refreshTokens)
-            .set({ revokedAt: new Date().toISOString() })
-            .where(and(
-              eq(refreshTokens.userId, row.userId),
-              isNull(refreshTokens.revokedAt)
-            ));
-
-          await tx.update(users)
-            .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
-            .where(eq(users.id, row.userId));
-        });
-        clearAuthCookies(res);
-        audit?.('auth.refresh.family_revoked', {
-          userId: row.userId,
-          ip,
-          success: false,
-        });
-      } catch (err) {
-        console.error('[auth][refresh] falha ao revogar família:', err.code || err.message);
-      }
-    }
-
-    audit?.('auth.refresh.rejected', {
-      reason,
-      userId: row.userId,
-      ip,
-      success: false,
-    });
+    audit?.('auth.refresh.rejected', { reason, userId: row.userId, ip, success: false });
     return sendJson(res, 401, {
       ok: false,
-      error: reason === 'REFRESH_RACE'
-        ? 'Sessão renovada em outra aba.'
-        : 'Sessão revogada.',
+      error: reason === 'REFRESH_RACE' ? 'Sessão renovada em outra aba.' : 'Sessão revogada.',
       reason,
     });
   }
 
   const preExp = Date.parse(row.expiresAt);
-
   if (!Number.isFinite(preExp) || preExp <= Date.now()) {
     clearAuthCookies(res);
-    audit?.('auth.refresh.rejected', {
-      reason: 'REFRESH_EXPIRED',
-      userId: row.userId,
-      ip,
-      success: false,
-    });
-    return sendJson(res, 401, {
-      ok: false,
-      error: 'Sessão expirada.',
-      reason: 'REFRESH_EXPIRED',
-    });
+    audit?.('auth.refresh.rejected', { reason: 'REFRESH_EXPIRED', userId: row.userId, ip, success: false });
+    return sendJson(res, 401, { ok: false, error: 'Sessão expirada.', reason: 'REFRESH_EXPIRED' });
   }
-
-  // Correção v17: rate limit por usuário além do IP.
-  if (await applyRateLimit(res, [
-    {
-      bucket: `refresh:user:${hashRateLimitKey(row.userId)}`,
-      ...RL_REFRESH_USER,
-    },
-  ])) return;
 
   let newRaw = null;
   let accessToken = null;
 
   try {
     await db.transaction(async (tx) => {
+      // [FIX P1] lock ANTES de qualquer decisão sobre legado
       await acquireUserLock(tx, row.userId);
 
-      const [freshUser] = await tx
-        .select({
-          id: users.id,
-          name: users.name,
-          email: users.email,
-          role: users.role,
-          sessionVersion: users.sessionVersion,
-        })
-        .from(users)
-        .where(eq(users.id, row.userId))
-        .limit(1);
+      const [freshUser] = await tx.select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        sessionVersion: users.sessionVersion,
+      }).from(users).where(eq(users.id, row.userId)).limit(1);
 
       if (!freshUser) {
         const err = new Error('USER_NOT_FOUND');
@@ -1003,41 +717,31 @@ async function handleRefresh(req, res) {
         throw err;
       }
 
-      // Correção v17: bloqueia refresh de usuário anonimizado.
-      if (isAnonymizedUser(freshUser)) {
-        const err = new Error('USER_DELETED');
-        err.code = 'USER_DELETED';
-        throw err;
-      }
-
-      const [fresh] = await tx
-        .select({
-          id: refreshTokens.id,
-          sessionId: refreshTokens.sessionId,
-          expiresAt: refreshTokens.expiresAt,
-          revokedAt: refreshTokens.revokedAt,
-        })
-        .from(refreshTokens)
-        .where(eq(refreshTokens.id, row.id))
-        .limit(1);
+      // [FIX P1] reavalia estado do token DENTRO da transação
+      const [fresh] = await tx.select({
+        id: refreshTokens.id,
+        sessionId: refreshTokens.sessionId,
+        expiresAt: refreshTokens.expiresAt,
+        revokedAt: refreshTokens.revokedAt,
+      }).from(refreshTokens).where(eq(refreshTokens.id, row.id)).limit(1);
 
       if (!fresh || fresh.revokedAt) {
-        const err = new Error('REFRESH_RACE');
-        err.code = 'REFRESH_RACE';
-        throw err;
+        const err = new Error('REFRESH_RACE'); err.code = 'REFRESH_RACE'; throw err;
       }
-
       const exp = Date.parse(fresh.expiresAt);
       if (!Number.isFinite(exp) || exp <= Date.now()) {
-        const err = new Error('REFRESH_EXPIRED');
-        err.code = 'REFRESH_EXPIRED';
-        throw err;
+        const err = new Error('REFRESH_EXPIRED'); err.code = 'REFRESH_EXPIRED'; throw err;
       }
 
+      // [FIX P1] decide legado APÓS ler o estado real do token
       const stillLegacy = !fresh.sessionId;
       const finalSessionId = fresh.sessionId || crypto.randomUUID();
 
       if (stillLegacy) {
+        // Revoga apenas OUTROS tokens legados do mesmo usuário.
+        // Se a segunda requisição concorrente chegar aqui, o token original
+        // já estará revogado (fresh.revokedAt) e o throw acima impede a
+        // revogação em massa de tokens legados não relacionados.
         await tx.update(refreshTokens)
           .set({ revokedAt: new Date().toISOString() })
           .where(and(
@@ -1049,71 +753,35 @@ async function handleRefresh(req, res) {
       }
 
       const nowIso = new Date().toISOString();
-
-      const revokeResult = await tx
-        .update(refreshTokens)
-        .set({
-          revokedAt: nowIso,
-          replacedAt: nowIso,
-          sessionId: finalSessionId,
-        })
-        .where(and(
-          eq(refreshTokens.id, row.id),
-          isNull(refreshTokens.revokedAt)
-        ))
+      const revokeResult = await tx.update(refreshTokens)
+        .set({ revokedAt: nowIso, replacedAt: nowIso, sessionId: finalSessionId })
+        .where(and(eq(refreshTokens.id, row.id), isNull(refreshTokens.revokedAt)))
         .returning({ id: refreshTokens.id });
 
       if (!revokeResult.length) {
-        const err = new Error('REFRESH_RACE');
-        err.code = 'REFRESH_RACE';
-        throw err;
+        const err = new Error('REFRESH_RACE'); err.code = 'REFRESH_RACE'; throw err;
       }
 
       accessToken = signAccessToken(freshUser, finalSessionId);
 
-      const created = await createRefreshTokenLocked(tx, freshUser.id, finalSessionId);
+      const created = await createRefreshTokenLocked(tx, freshUser.id, finalSessionId, {
+        ip, userAgent: trimUserAgent(req.headers['user-agent']),
+      });
       newRaw = created.raw;
     });
   } catch (err) {
     if (err.code === 'REFRESH_RACE') {
-      audit?.('auth.refresh.rejected', {
-        reason: 'REFRESH_RACE',
-        userId: row.userId,
-        ip,
-        success: false,
-      });
-      return sendJson(res, 401, {
-        ok: false,
-        error: 'Sessão renovada em outra aba.',
-        reason: 'REFRESH_RACE',
-      });
+      audit?.('auth.refresh.rejected', { reason: 'REFRESH_RACE', userId: row.userId, ip, success: false });
+      return sendJson(res, 401, { ok: false, error: 'Sessão renovada em outra aba.', reason: 'REFRESH_RACE' });
     }
     if (err.code === 'REFRESH_EXPIRED') {
       clearAuthCookies(res);
-      audit?.('auth.refresh.rejected', {
-        reason: 'REFRESH_EXPIRED',
-        userId: row.userId,
-        ip,
-        success: false,
-      });
-      return sendJson(res, 401, {
-        ok: false,
-        error: 'Sessão expirada.',
-        reason: 'REFRESH_EXPIRED',
-      });
+      audit?.('auth.refresh.rejected', { reason: 'REFRESH_EXPIRED', userId: row.userId, ip, success: false });
+      return sendJson(res, 401, { ok: false, error: 'Sessão expirada.', reason: 'REFRESH_EXPIRED' });
     }
-    if (err.code === 'USER_NOT_FOUND' || err.code === 'USER_DELETED') {
+    if (err.code === 'USER_NOT_FOUND') {
       clearAuthCookies(res);
-      audit?.('auth.refresh.rejected', {
-        reason: err.code.toLowerCase(),
-        userId: row.userId,
-        ip,
-        success: false,
-      });
-      return sendJson(res, 401, {
-        ok: false,
-        error: 'Sessão inválida.',
-      });
+      return sendJson(res, 401, { ok: false, error: 'Sessão inválida.' });
     }
     if (err.code === 'SESSION_VERSION_INVALID') {
       console.error('[auth][refresh] sessionVersion inválido no banco');
@@ -1127,56 +795,41 @@ async function handleRefresh(req, res) {
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 
-  const cookiesOk = safeSetAuthCookies(res, {
-    access_token: accessToken,
-    refresh_token: newRaw,
-  }, 'refresh');
-
+  const cookiesOk = safeSetAuthCookies(
+    res,
+    { access_token: accessToken, refresh_token: newRaw },
+    'refresh'
+  );
   if (!cookiesOk) {
     const revoked = await revokeRefreshSafe(row.userId, newRaw);
-    if (!revoked) {
-      console.error('[auth][refresh] CRÍTICO: novo refresh órfão não revogado');
-    }
-    return sendJson(res, 503, {
-      ok: false,
-      error: 'Falha ao renovar sessão. Faça login novamente.',
-    });
+    if (!revoked) console.error('[auth][refresh] CRÍTICO: novo refresh órfão não revogado');
+    return sendJson(res, 503, { ok: false, error: 'Falha ao renovar sessão. Faça login novamente.' });
   }
 
   const { plan, planDegraded } = await resolvePlan(row.userId);
-
   audit?.('auth.refresh.success', { userId: row.userId, ip, success: true });
 
   return sendJson(res, 200, {
     ok: true,
     accessToken,
     user: { id: row.userId },
-    plan,
-    planDegraded,
+    plan, planDegraded,
   });
 }
 
-// ─────────────────────────────────────────────────────────────
-// LOGOUT
-// ─────────────────────────────────────────────────────────────
-
 async function handleLogout(req, res) {
   const raw = getRefreshToken(req);
-
   if (!isValidRefreshTokenFormat(raw)) {
     clearAuthCookies(res);
     return sendJson(res, 200, { ok: true });
   }
 
   const tokenHash = hashRefreshToken(raw);
-  let userId = null;
 
+  let userId = null;
   try {
-    const [row] = await db
-      .select({ userId: refreshTokens.userId })
-      .from(refreshTokens)
-      .where(eq(refreshTokens.tokenHash, tokenHash))
-      .limit(1);
+    const [row] = await db.select({ userId: refreshTokens.userId })
+      .from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
     userId = row?.userId || null;
   } catch (err) {
     if (isDbUnavailable(err)) {
@@ -1196,16 +849,12 @@ async function handleLogout(req, res) {
     await db.transaction(async (tx) => {
       await acquireUserLock(tx, userId);
 
-      const [freshRow] = await tx
-        .select({
-          id: refreshTokens.id,
-          sessionId: refreshTokens.sessionId,
-          revokedAt: refreshTokens.revokedAt,
-          replacedAt: refreshTokens.replacedAt,
-        })
-        .from(refreshTokens)
-        .where(eq(refreshTokens.tokenHash, tokenHash))
-        .limit(1);
+      const [freshRow] = await tx.select({
+        id: refreshTokens.id,
+        sessionId: refreshTokens.sessionId,
+        revokedAt: refreshTokens.revokedAt,
+        replacedAt: refreshTokens.replacedAt,
+      }).from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
 
       if (!freshRow) return;
 
@@ -1213,16 +862,14 @@ async function handleLogout(req, res) {
       const nowIso = new Date().toISOString();
 
       if (sessionId) {
-        await tx.update(refreshTokens)
-          .set({ revokedAt: nowIso })
+        await tx.update(refreshTokens).set({ revokedAt: nowIso })
           .where(and(
             eq(refreshTokens.userId, userId),
             eq(refreshTokens.sessionId, sessionId),
             isNull(refreshTokens.revokedAt)
           ));
       } else {
-        await tx.update(refreshTokens)
-          .set({ revokedAt: nowIso })
+        await tx.update(refreshTokens).set({ revokedAt: nowIso })
           .where(and(
             eq(refreshTokens.userId, userId),
             eq(refreshTokens.tokenHash, tokenHash),
@@ -1244,22 +891,12 @@ async function handleLogout(req, res) {
   return sendJson(res, 200, { ok: true });
 }
 
-// ─────────────────────────────────────────────────────────────
-// ENCERRAR TODAS AS SESSÕES
-// ─────────────────────────────────────────────────────────────
-
 async function handleLogoutAll(req, res, authUser) {
   try {
     await db.transaction(async (tx) => {
       await acquireUserLock(tx, authUser.id);
-
-      await tx.update(refreshTokens)
-        .set({ revokedAt: new Date().toISOString() })
-        .where(and(
-          eq(refreshTokens.userId, authUser.id),
-          isNull(refreshTokens.revokedAt)
-        ));
-
+      await tx.update(refreshTokens).set({ revokedAt: new Date().toISOString() })
+        .where(and(eq(refreshTokens.userId, authUser.id), isNull(refreshTokens.revokedAt)));
       await tx.update(users)
         .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
         .where(eq(users.id, authUser.id));
@@ -1278,24 +915,12 @@ async function handleLogoutAll(req, res, authUser) {
   return sendJson(res, 200, { ok: true });
 }
 
-// ─────────────────────────────────────────────────────────────
-// USUÁRIO AUTENTICADO
-// ─────────────────────────────────────────────────────────────
-
 async function handleMe(req, res, authUser) {
   let user;
-
   try {
-    [user] = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        role: users.role,
-      })
-      .from(users)
-      .where(eq(users.id, authUser.id))
-      .limit(1);
+    [user] = await db.select({
+      id: users.id, name: users.name, email: users.email, role: users.role,
+    }).from(users).where(eq(users.id, authUser.id)).limit(1);
   } catch (err) {
     if (isDbUnavailable(err)) {
       console.error('[auth][me] DB indisponível:', err.code);
@@ -1305,75 +930,21 @@ async function handleMe(req, res, authUser) {
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 
-  if (!user) {
-    return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
-  }
-
-  // Correção v17: não devolve dados de usuário anonimizado.
-  if (isAnonymizedUser(user)) {
-    clearAuthCookies(res);
-    return sendJson(res, 401, { ok: false, error: 'Sessão inválida.' });
-  }
+  if (!user) return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
 
   const { plan, planDegraded } = await resolvePlan(user.id);
-
-  // F-02: aluguéis ativos no formato { trackKey: "albumId:trackNumber", expiresAt }
-  let rentalsOut = [];
-  try {
-    const rows = await db
-      .select({ albumId: rentals.albumId, trackId: rentals.trackId,
-                expiresAt: rentals.expiresAt, trackNumber: tracks.trackNumber })
-      .from(rentals)
-      .leftJoin(tracks, eq(rentals.trackId, tracks.id))
-      .where(and(
-        eq(rentals.userId, user.id), eq(rentals.status, 'ACTIVE'),
-        gt(rentals.expiresAt, new Date().toISOString())
-      ));
-    rentalsOut = rows.map((r) => {
-      if (r.trackId && r.trackNumber != null && r.albumId) {
-        return { trackKey: `${r.albumId}:${r.trackNumber}`, albumId: r.albumId, expiresAt: r.expiresAt };
-      }
-      if (r.albumId) {
-        // Aluguel de álbum: o site reconhece pela chave "album:<albumId>"
-        // (site.js renderDiscography: r.trackKey === `album:${albumId}`).
-        return { trackKey: `album:${r.albumId}`, albumId: r.albumId, expiresAt: r.expiresAt };
-      }
-      return null;
-    }).filter(Boolean);
-  } catch {}
-
-  return sendJson(res, 200, {
-    ok: true,
-    user,
-    plan,
-    planDegraded,
-    rentals: rentalsOut,
-  });
+  return sendJson(res, 200, { ok: true, user, plan, planDegraded });
 }
 
 // ─────────────────────────────────────────────────────────────
 // ROTEADOR
 // ─────────────────────────────────────────────────────────────
+const MUTATING_ACTIONS = new Set(['signup', 'login', 'refresh', 'logout', 'logout-all']);
+const KNOWN_ACTIONS = new Set(['signup', 'login', 'refresh', 'logout', 'logout-all', 'me']);
 
-const MUTATING_ACTIONS = new Set([
-  'signup',
-  'login',
-  'refresh',
-  'logout',
-  'logout-all',
-]);
-
-const KNOWN_ACTIONS = new Set([
-  'signup',
-  'login',
-  'refresh',
-  'logout',
-  'logout-all',
-  'me',
-]);
-
-const __apiHandler = async (req, res) => {
+module.exports = async (req, res) => {
   const action = parseAction(req);
+
   const originOk = checkOrigin(req);
   const origin = validatedOrigin(req);
 
@@ -1396,119 +967,38 @@ const __apiHandler = async (req, res) => {
     res.setHeader('Vary', 'Origin');
   }
 
-  if (
-    req.method === 'POST' &&
-    MUTATING_ACTIONS.has(action) &&
-    !originOk
-  ) {
+  if (req.method === 'POST' && MUTATING_ACTIONS.has(action) && !originOk) {
     return sendJson(res, 403, { ok: false, error: 'Origem não permitida.' });
   }
 
   try {
-    if (action === 'signup' && req.method === 'POST') {
-      return await handleSignup(req, res);
-    }
+    if (action === 'signup' && req.method === 'POST') return await handleSignup(req, res);
+    if (action === 'login' && req.method === 'POST') return await handleLogin(req, res);
+    if (action === 'refresh' && req.method === 'POST') return await handleRefresh(req, res);
+    if (action === 'logout' && req.method === 'POST') return await handleLogout(req, res);
 
-    if (action === 'login' && req.method === 'POST') {
-      return await handleLogin(req, res);
-    }
-
-    if (action === 'refresh' && req.method === 'POST') {
-      return await handleRefresh(req, res);
-    }
-
-    if (action === 'logout' && req.method === 'POST') {
-      return await handleLogout(req, res);
-    }
-
-    // Correção v17: logout-all exige confirmação de senha.
     if (action === 'logout-all') {
-      if (req.method !== 'POST') {
-        return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
-      }
-
-      const body = parseBody(req);
-      if (!body || typeof body.password !== 'string' || !body.password) {
-        return sendJson(res, 400, {
-          ok: false,
-          error: 'Confirmação de senha obrigatória.',
-        });
-      }
-
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
       let authUser = null;
-      try {
-        authUser = await getAuthUser(req);
-      } catch {
-        return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' });
-      }
-
-      if (!authUser) {
-        return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
-      }
-
-      let passwordHash = null;
-      try {
-        const [u] = await db
-          .select({ passwordHash: users.passwordHash, email: users.email })
-          .from(users)
-          .where(eq(users.id, authUser.id))
-          .limit(1);
-        if (!u || isAnonymizedUser(u)) {
-          return sendJson(res, 401, { ok: false, error: 'Sessão inválida.' });
-        }
-        passwordHash = u.passwordHash;
-      } catch (err) {
-        if (isDbUnavailable(err)) {
-          return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' });
-        }
-        return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
-      }
-
-      let passOk = false;
-      try {
-        passOk = await verifyPassword(body.password, passwordHash);
-      } catch {
-        passOk = false;
-      }
-
-      if (!passOk) {
-        return sendJson(res, 403, { ok: false, error: 'Senha incorreta.' });
-      }
-
+      try { authUser = await getAuthUser(req); }
+      catch { return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' }); }
+      if (!authUser) return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
       return await handleLogoutAll(req, res, authUser);
     }
 
     if (action === 'me') {
-      if (req.method !== 'GET') {
-        return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
-      }
-
+      if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
       let authUser = null;
-      try {
-        authUser = await getAuthUser(req);
-      } catch {
-        return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' });
-      }
-
-      if (!authUser) {
-        return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
-      }
-
+      try { authUser = await getAuthUser(req); }
+      catch { return sendJson(res, 503, { ok: false, error: 'Serviço indisponível.' }); }
+      if (!authUser) return sendJson(res, 401, { ok: false, error: 'Não autenticado.' });
       return await handleMe(req, res, authUser);
     }
 
-    if (KNOWN_ACTIONS.has(action)) {
-      return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
-    }
-
+    if (KNOWN_ACTIONS.has(action)) return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
     return sendJson(res, 404, { ok: false, error: 'Ação não encontrada.' });
   } catch (err) {
     console.error('[auth] erro não tratado:', err.code || err.message);
     return sendJson(res, 500, { ok: false, error: 'Erro interno.' });
   }
 };
-
-// RG-01: guarda de runtime — exceção/rejeição de topo nunca derruba a função
-// serverless com FUNCTION_INVOCATION_FAILED; loga o erro real e responde JSON 500.
-const { runWithGuard: __runWithGuard } = require('./_runtime-guard');
-module.exports = async (req, res) => __runWithGuard('auth', req, res, () => __apiHandler(req, res));

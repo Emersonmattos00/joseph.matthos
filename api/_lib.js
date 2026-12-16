@@ -1,15 +1,12 @@
 'use strict';
 
 /* ============================================================
-   api/_lib.js — Módulos internos consolidados (v12 — Auditoria)
+   api/_lib.js — Módulos internos consolidados (v10 — FINAL)
    ------------------------------------------------------------
-   Correções da auditoria v11:
-   1. getAuthUser() com JOIN único (P2.2)
-   2. parseCookies() rejeita cabeçalho com excesso de cookies (P2.3)
-   3. sanitizeMetadata() amplia lista de campos sensíveis (P2.5)
-   4. AUDIT_HASH_SECRET validado antecipadamente (P2.6)
-   5. invalidatePlanCache() integrado ao _cache (P2.7)
-   6. Variáveis Redis padronizadas (P2.6 cross-module)
+   - getAuthUser valida sv (session_version) e sid (sessão ativa)
+   - hashEmail falha em produção sem AUDIT_HASH_SECRET
+   - checkOrigin aceita requests same-origin sem Origin/Referer
+     (proteção CSRF via SameSite=Lax/Strict nos cookies)
    ============================================================ */
 
 const crypto = require('crypto');
@@ -30,16 +27,13 @@ const ACCESS_TTL = '15m';
 const CLOCK_TOLERANCE_SEC = 5;
 
 // ─── Cookies ────────────────────────────────────────────────
-const ALLOW_INSECURE_COOKIE =
-  !IS_PROD && process.env.ALLOW_INSECURE_COOKIE === 'true';
+const AUTH_COOKIE = IS_PROD && process.env.ALLOW_INSECURE_COOKIE !== 'true'
+  ? '__Host-jm_auth_access'
+  : 'jm_auth_access';
 
-const AUTH_COOKIE = ALLOW_INSECURE_COOKIE
-  ? 'jm_auth_access'
-  : '__Host-jm_auth_access';
-
-const REFRESH_COOKIE = ALLOW_INSECURE_COOKIE
-  ? 'jm_auth_refresh'
-  : '__Secure-jm_auth_refresh';
+const REFRESH_COOKIE = IS_PROD && process.env.ALLOW_INSECURE_COOKIE !== 'true'
+  ? '__Secure-jm_auth_refresh'
+  : 'jm_auth_refresh';
 
 const AUTH_COOKIE_PATH = '/';
 const REFRESH_COOKIE_PATH = '/api/auth';
@@ -51,20 +45,13 @@ const VALID_PLANS = new Set(['free', 'premium', 'anual']);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-// P2.5: lista ampliada de campos sensíveis
 const AUDIT_BLOCKED_FIELDS = new Set([
-  'password', 'pass', 'passwd', 'pwd', 'senha',
-  'password_hash', 'passwordhash', 'current_password', 'new_password',
-  'token', 'access_token', 'accesstoken', 'refresh_token', 'refreshtoken',
-  'jwt', 'jwttoken', 'bearer',
-  'secret', 'client_secret', 'clientsecret', 'client_secret_key',
-  'secretkey', 'private_key', 'privatekey',
+  'password', 'pass', 'senha', 'password_hash', 'current_password', 'new_password',
+  'token', 'access_token', 'refresh_token', 'jwt',
+  'secret', 'client_secret', 'private_key',
   'authorization', 'cookie',
   'apikey', 'api_key', 'api-key',
-  'credential', 'credentials',
-  'session_token', 'sessiontoken', 'session_id', 'sessionid',
-  'otp', 'totp', 'mfa_code', 'recovery_code',
-  'card_number', 'cvv', 'cvc', 'credit_card',
+  'passwordhash', 'refreshtoken', 'accesstoken', 'jwttoken',
 ]);
 
 const AUDIT_MAX_METADATA_KEYS = 30;
@@ -126,14 +113,6 @@ if (IS_PROD && ALLOWED_ORIGINS.size === 0) {
   console.error('[_lib] ALLOWED_ORIGINS não configurado em produção — CSRF bloqueará tudo.');
 }
 
-// P2.6: valida AUDIT_HASH_SECRET na inicialização
-if (IS_PROD) {
-  const auditSecret = String(process.env.AUDIT_HASH_SECRET || '').trim();
-  if (auditSecret.length < 32) {
-    console.error('[_lib] AUDIT_HASH_SECRET ausente ou curto em produção — auditorias de email falharão.');
-  }
-}
-
 // ─── HTTP helpers ──────────────────────────────────────────
 function sendJson(res, status, body) {
   if (res.headersSent) return;
@@ -162,40 +141,30 @@ const MAX_COOKIE_HEADER_LEN = 16 * 1024;
 const MAX_COOKIE_COUNT = 32;
 const AUTH_COOKIE_NAMES = new Set([AUTH_COOKIE, REFRESH_COOKIE]);
 
-// P2.3: rejeita cabeçalho inteiro se ultrapassar limites
 function parseCookies(header) {
-  // Objeto sem protótipo: nomes de cookies controlados pelo cliente não
-  // podem sobrescrever propriedades herdadas como __proto__/constructor.
-  const out = Object.create(null);
+  const out = {};
   if (!header) return out;
   const raw = String(header);
-  if (raw.length > MAX_COOKIE_HEADER_LEN) {
-    console.warn('[_lib] Cabeçalho de cookies excede limite de tamanho.');
-    return out;
-  }
-
-  const items = raw.split(';');
-  if (items.length > MAX_COOKIE_COUNT) {
-    console.warn('[_lib] Cabeçalho com excesso de cookies:', items.length);
-    return out;
-  }
-
+  if (raw.length > MAX_COOKIE_HEADER_LEN) return out;
+  let count = 0;
   let authDuplicate = false;
-  for (const item of items) {
+  raw.split(';').forEach((item) => {
+    if (count >= MAX_COOKIE_COUNT) return;
     const i = item.indexOf('=');
-    if (i < 0) continue;
+    if (i < 0) return;
     const k = item.slice(0, i).trim();
     const v = item.slice(i + 1).trim();
-    if (!k) continue;
+    if (!k) return;
 
     if (AUTH_COOKIE_NAMES.has(k) && Object.prototype.hasOwnProperty.call(out, k)) {
       console.warn('[_lib] cookie de autenticação duplicado:', k);
       authDuplicate = true;
-      continue;
+      return;
     }
+    count++;
     try { out[k] = decodeURIComponent(v); }
     catch { out[k] = v; }
-  }
+  });
 
   if (authDuplicate) {
     delete out[AUTH_COOKIE];
@@ -208,15 +177,7 @@ function clientIp(req) {
   if (!req || typeof req !== 'object') return '';
   const headers = req.headers || {};
 
-  // S-04a (auditoria 03/12/2026): x-vercel-forwarded-for só é confiável na
-  // própria Vercel (que define VERCEL=1 e sobrescreve o header). Em outras
-  // plataformas (ex.: Render), o header é controlado pelo CLIENTE — confiar
-  // nele sem condição permite bypass de TODOS os rate limits (IP fictício
-  // por requisição).
-  const onVercel = process.env.VERCEL === '1' || process.env.VERCEL === 'true';
-  const trustedProxyHeader = onVercel
-    ? headers['x-vercel-forwarded-for']
-    : (process.env.TRUST_X_REAL_IP === 'true' ? headers['x-real-ip'] : undefined);
+  const trustedProxyHeader = headers['x-real-ip'] || headers['x-vercel-forwarded-for'];
   if (trustedProxyHeader) {
     const candidate = String(trustedProxyHeader).split(',')[0].trim();
     if (isIP(candidate)) return candidate.slice(0, 128);
@@ -253,8 +214,7 @@ function buildCookie(name, value, maxAge, opts = {}) {
     'SameSite=' + sameSite,
   ];
 
-  // SameSite=None exige Secure nos navegadores, inclusive em desenvolvimento.
-  if (IS_PROD || !ALLOW_INSECURE_COOKIE || sameSite === 'None') {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_COOKIE !== 'true') {
     parts.push('Secure');
   }
 
@@ -311,7 +271,7 @@ function getRefreshToken(req) {
   return parseCookies(req?.headers?.cookie || req?.headers?.Cookie)[REFRESH_COOKIE] || '';
 }
 
-// ─── getAuthUser com JOIN único (P2.2) ────────────────────
+// ─── getAuthUser com validação de sv + sid ─────────────────
 async function getAuthUser(req) {
   const accessToken = getAccessToken(req);
   if (!accessToken) return null;
@@ -354,8 +314,7 @@ async function getAuthUser(req) {
     payload.iat > now + CLOCK_TOLERANCE_SEC ||
     now - payload.iat > ACCESS_TTL_SECONDS + CLOCK_TOLERANCE_SEC ||
     payload.exp - payload.iat > ACCESS_TTL_SECONDS + CLOCK_TOLERANCE_SEC ||
-    !Number.isSafeInteger(payload.sv) ||
-    payload.sv < 0 ||
+    typeof payload.sv !== 'number' ||
     typeof payload.sid !== 'string' ||
     !UUID_RE.test(payload.sid)
   ) {
@@ -367,33 +326,33 @@ async function getAuthUser(req) {
     const { users, refreshTokens } = require('../src/schema.js');
     const { eq, and, isNull, gt } = require('drizzle-orm');
 
-    // P2.2: JOIN único — valida usuário + sessão em uma consulta
-    const nowIso = new Date().toISOString();
-    const [row] = await db.select({
+    const [dbUser] = await db.select({
       id: users.id,
       email: users.email,
       role: users.role,
       sessionVersion: users.sessionVersion,
-      sessionId: refreshTokens.sessionId,
-    }).from(users)
-      .innerJoin(refreshTokens, and(
-        eq(refreshTokens.userId, users.id),
+    }).from(users).where(eq(users.id, payload.id)).limit(1);
+
+    if (!dbUser) return null;
+    if (Number(dbUser.sessionVersion) !== payload.sv) return null;
+
+    const nowIso = new Date().toISOString();
+    const [activeSession] = await db.select({ id: refreshTokens.id })
+      .from(refreshTokens)
+      .where(and(
+        eq(refreshTokens.userId, payload.id),
         eq(refreshTokens.sessionId, payload.sid),
         isNull(refreshTokens.revokedAt),
         gt(refreshTokens.expiresAt, nowIso)
       ))
-      .where(eq(users.id, payload.id))
       .limit(1);
 
-    if (!row) return null;
-    if (!Number.isSafeInteger(Number(row.sessionVersion))) return null;
-    if (Number(row.sessionVersion) !== payload.sv) return null;
-    if (row.sessionId !== payload.sid) return null;
+    if (!activeSession) return null;
 
     return {
-      id: row.id,
-      email: row.email,
-      role: row.role,
+      id: dbUser.id,
+      email: dbUser.email,
+      role: dbUser.role,
     };
   } catch (err) {
     const code = String(err.code || '');
@@ -419,7 +378,6 @@ let _redisInitFailed = false;
 function getRedis() {
   if (_redis) return _redis;
   if (_redisInitFailed) return null;
-  // P2.6: padroniza variáveis (KV_* como fallback)
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (!url || !token) {
@@ -438,48 +396,6 @@ function getRedis() {
   }
 }
 
-// ─── S-09 (auditoria 04/12/2026): fallback em memória do rate limit ───
-// Sem Upstash configurado (ou com o Redis fora do ar), o limiter fail-closed
-// devolvia 503 PERMANENTE para signup/login — a plataforma ficava sem
-// cadastro nem autenticação. Agora cai para uma janela deslizante em
-// memória (por instância) e o serviço continua de pé, com proteção
-// equivalente contra brute force em deployments de 1 instância.
-const _memRateBuckets = new Map();
-const _MEM_RATE_BUCKET_CAP = 5000;
-let _memRateLastSweep = 0;
-
-function memRateSweep(now) {
-  if (now - _memRateLastSweep < 60_000) return;
-  _memRateLastSweep = now;
-  const maxAge = 24 * 3600 * 1000;
-  for (const [k, arr] of _memRateBuckets) {
-    const alive = arr.filter((t) => t > now - maxAge);
-    if (alive.length === 0) _memRateBuckets.delete(k);
-    else _memRateBuckets.set(k, alive);
-  }
-}
-
-function memCheckAndIncrement(bucket, max, windowMs) {
-  const now = Date.now();
-  const windowStart = now - windowMs;
-  memRateSweep(now);
-
-  let arr = _memRateBuckets.get(bucket);
-  if (!arr) { arr = []; _memRateBuckets.set(bucket, arr); }
-  while (arr.length && arr[0] <= windowStart) arr.shift();
-
-  if (arr.length >= max || arr.length >= _MEM_RATE_BUCKET_CAP) {
-    const retryAfterMs = arr.length ? Math.max(arr[0] + windowMs - now, 1000) : windowMs;
-    return { limited: true, retryAfterMs, reason: 'rate_limited' };
-  }
-  arr.push(now);
-  return { limited: false, retryAfterMs: 0, reason: 'rate_limit_degraded' };
-}
-
-function memResetBucket(bucket) {
-  _memRateBuckets.delete(bucket);
-}
-
 async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options = {}) {
   const failClosed =
     options && typeof options === 'object'
@@ -489,18 +405,19 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
   if (typeof bucket !== 'string' || !bucket.trim() || bucket.length > 200) {
     return { limited: true, retryAfterMs: 1000, reason: 'invalid_input' };
   }
-  if (!Number.isSafeInteger(max) || max < 1) {
+  if (!Number.isInteger(max) || max < 1) {
     return { limited: true, retryAfterMs: 1000, reason: 'internal_error' };
   }
-  if (!Number.isFinite(windowMs) || windowMs < 1000 || windowMs > 24 * 3600 * 1000) {
+  if (!Number.isFinite(windowMs) || windowMs < 1000) {
     return { limited: true, retryAfterMs: 1000, reason: 'internal_error' };
   }
 
   const redis = getRedis();
   if (!redis) {
-    // S-09: fallback em memória — não derruba o serviço quando o Upstash
-    // não está configurado. `failClosed` permanece aceito por compatibilidade.
-    return memCheckAndIncrement(bucket, max, windowMs);
+    if (failClosed) {
+      return { limited: true, retryAfterMs: windowMs, reason: 'rate_limit_unavailable' };
+    }
+    return { limited: false, retryAfterMs: 0, reason: 'rate_limit_unavailable' };
   }
 
   try {
@@ -508,15 +425,9 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     const now = Date.now();
     const windowStart = now - windowMs;
 
-    // S-08 (auditoria 03/12/2026): guardamos o membro adicionado; se a
-    // requisição for BLOQUEADA, ele é removido logo abaixo — tentativas
-    // rejeitadas não consomem a janela (antes, um atacante podia renovar
-    // um lockout de e-mail/IP indefinidamente só repetindo o spam).
-    const member = `${now}:${crypto.randomBytes(8).toString('hex')}`;
-
     const multi = redis.multi();
     multi.zremrangebyscore(key, 0, windowStart);
-    multi.zadd(key, { score: now, member });
+    multi.zadd(key, { score: now, member: `${now}:${crypto.randomBytes(8).toString('hex')}` });
     multi.zcard(key);
     multi.expire(key, Math.ceil(windowMs / 1000));
 
@@ -531,7 +442,6 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     }
 
     if (count > max) {
-      try { await redis.zrem(key, member); } catch { /* best-effort */ }
       const oldest = await redis.zrange(key, 0, 0, { withScores: true });
       let retryAfterMs = windowMs;
       if (Array.isArray(oldest) && oldest[0]) {
@@ -545,15 +455,16 @@ async function checkAndIncrement(bucket, max, windowMs = 15 * 60 * 1000, options
     }
     return { limited: false, retryAfterMs: 0, reason: null };
   } catch (err) {
-    console.warn('[_lib] rate limit Redis falhou — usando fallback em memória:', err.message);
-    // S-09: erro do Redis não deve derrubar o serviço; degrada para memória.
-    return memCheckAndIncrement(bucket, max, windowMs);
+    console.warn('[_lib] rate limit falhou:', err.message);
+    if (failClosed) {
+      return { limited: true, retryAfterMs: windowMs, reason: 'rate_limit_error' };
+    }
+    return { limited: false, retryAfterMs: 0, reason: 'rate_limit_error' };
   }
 }
 
 async function resetBucket(bucket) {
   if (typeof bucket !== 'string' || !bucket.trim() || bucket.length > 200) return;
-  memResetBucket(bucket);
   const redis = getRedis();
   if (!redis) return;
   try { await redis.del(`rl:${bucket}`); }
@@ -597,18 +508,13 @@ function resolveAuditTable(event, override) {
   if (override === 'admin') return 'admin_audit';
   if (override === 'auth') return 'auth_audit_log';
   const e = String(event || '').toLowerCase();
-  // PATCH-AUDITORIA (M1): 'user.plan' ampliado para 'user.' — cobre
-  // user.delete (anonimização LGPD). 'download.' adicionado — cobre
-  // download.single/download.album (distribuição de áudio pago).
-  // Ambos antes caíam em auth_audit_log e ficavam invisíveis na
-  // aba Auditoria do painel (handleGetAudit lê só admin_audit).
-  const adminPrefixes = ['admin_', 'admin.', 'content.', 'upload', 'user.', 'download.', 'album.', 'track.', 'plan.', 'payment.', 'sales.'];
+  const adminPrefixes = ['admin_', 'admin.', 'content.', 'upload', 'user.plan', 'album.', 'track.', 'plan.', 'payment.', 'sales.'];
   if (adminPrefixes.some(prefix => e.startsWith(prefix))) return 'admin_audit';
   return 'auth_audit_log';
 }
 
 function hashEmail(email) {
-  const value = String(email).trim().toLowerCase();
+  const value = String(email).toLowerCase();
   const secret = AUDIT_HASH_SECRET();
   if (!secret) {
     if (IS_PROD) {
@@ -747,53 +653,6 @@ function resolveDbSql() {
   }
 }
 
-// UP-02: código de plano a partir de nome + intervalo (sem acentos;
-// nome free/grátis vence o intervalo). Mesma regra usada pelo painel.
-function normalizePlanCode(name, intervalUnit) {
-  const strip = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const n = strip(name);
-  const u = strip(intervalUnit);
-  if (n.includes('free') || n.includes('gratis')) return 'free';
-  if (n.includes('anual') || u === 'year') return 'anual';
-  if (n.includes('premium') || u === 'month') return 'premium';
-  return null;
-}
-
-// UP-02: plano efetivo de UM usuário a partir das tabelas (sem a view).
-// subRows: status, current_period_end, plan_name, interval_unit (JOIN plans).
-// rentRows: status, expires_at. Aceita Date ou string ISO nos tempos.
-function computePlanFromRows(subRows, rentRows) {
-  const toMs = (v) => {
-    if (v instanceof Date) return v.getTime();
-    if (typeof v === 'string' || typeof v === 'number') {
-      const t = Date.parse(v);
-      return Number.isFinite(t) ? t : NaN;
-    }
-    return NaN;
-  };
-  const now = Date.now();
-
-  let best = null;
-  for (const s of subRows || []) {
-    if (String(s.status || '') !== 'ACTIVE') continue;
-    const end = toMs(s.current_period_end);
-    if (!Number.isFinite(end) || end <= now) continue;
-    if (!best || end > best.end) {
-      best = { end, planName: String(s.plan_name || ''), intervalUnit: String(s.interval_unit || '') };
-    }
-  }
-  if (best) {
-    const code = normalizePlanCode(best.planName, best.intervalUnit);
-    if (code) return code;
-  }
-  for (const r of rentRows || []) {
-    if (String(r.status || '') !== 'ACTIVE') continue;
-    const exp = toMs(r.expires_at);
-    if (Number.isFinite(exp) && exp > now) return 'premium';
-  }
-  return 'free';
-}
-
 async function getPlanForUserDetailed(userId) {
   if (!userId) {
     return { plan: 'free', degraded: true, reason: 'no_user_id' };
@@ -816,23 +675,6 @@ async function getPlanForUserDetailed(userId) {
   let plan = 'free';
   let degraded = false;
   let reason = 'ok';
-  // UP-02: recalcula o plano direto das tabelas (normalizePlanCode) para o
-  // usuário NÃO voltar a 'free' quando a view não puder ser usada.
-  const planFromTables = async (fallbackReason) => {
-    const sql = resolveDbSql();
-    if (!sql) throw new Error('DB_SQL_UNAVAILABLE');
-    const subRes = await sql`SELECT s.status, s.current_period_end, p.name AS plan_name, p.interval_unit
-      FROM subscriptions s LEFT JOIN plans p ON p.id = s.plan_id
-      WHERE s.user_id = ${userId}`;
-    const rentRes = await sql`SELECT status, expires_at FROM rentals WHERE user_id = ${userId}`;
-    const subs = Array.isArray(subRes) ? subRes : (subRes?.rows || []);
-    const rents = Array.isArray(rentRes) ? rentRes : (rentRes?.rows || []);
-    const fallbackPlan = computePlanFromRows(subs, rents);
-    if (!VALID_PLANS.has(fallbackPlan)) throw new Error('fallback_invalid_plan');
-    plan = fallbackPlan;
-    degraded = false;
-    reason = fallbackReason;
-  };
   try {
     const sql = resolveDbSql();
     if (!sql) throw new Error('DB_SQL_UNAVAILABLE');
@@ -847,20 +689,14 @@ async function getPlanForUserDetailed(userId) {
         plan = candidate;
         reason = 'ok';
       } else {
-        // A view existe mas devolveu um valor fora dos slugs válidos — o nome
-        // comercial do plano (ex.: "Premium Anual") em vez do tier. Recalcula
-        // das tabelas em vez de degradar o usuário para free.
-        await planFromTables('fallback_invalid_view_value');
+        degraded = true;
+        reason = 'invalid_plan_value';
       }
     }
   } catch (err) {
-    try {
-      await planFromTables('fallback_no_view');
-    } catch (err2) {
-      degraded = true;
-      reason = 'query_error';
-      console.warn('[_lib] getPlanForUserDetailed query falhou:', err.message, '| fallback:', err2.message);
-    }
+    degraded = true;
+    reason = 'query_error';
+    console.warn('[_lib] getPlanForUserDetailed query falhou:', err.message);
   }
 
   if (redis && !degraded) {
@@ -882,45 +718,9 @@ async function invalidatePlanCache(userId) {
   try { await redis.del(`plan:${userId}`); } catch {}
 }
 
-// ─── CSRF ─────────────────────────────────────────────────
-// Origem do próprio host que atendeu a requisição (same-origin). O site pode
-// ser acessado pelo domínio da Vercel OU por domínio próprio — em requisições
-// legítimas da própria página, o Origin que o navegador envia é exatamente o
-// Host atingido. Um atacante controla o Origin, mas nunca o Host de destino,
-// então aceitar origin === host é seguro contra CSRF.
-// Quando há proxy reverso (nginx/Vercel), o Host interno pode ser reescrito —
-// o X-Forwarded-Host (definido pelo proxy, não pelo atacante) tem prioridade.
-function reqHostOrigin(req) {
-  const rawHost = String(req?.headers?.['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase()
-    || String(req?.headers?.host || '').trim().toLowerCase();
-  if (!rawHost || !/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(rawHost)) return null;
-  return `${IS_PROD ? 'https' : 'http'}://${rawHost}`;
-}
-
-// Mesmo site: aceita www/apex/subdomínios do próprio domínio (ex.:
-// www.josephmatthos.com.br ↔ josephmatthos.com.br ↔ app.josephmatthos.com.br).
-// Compara SEMPRE contra o host DA PRÓPRIA requisição — um Origin de outro
-// domínio (evil.com) nunca bate, então o CSRF segue bloqueado.
-function hostNoWww(h) {
-  return String(h || '').trim().toLowerCase().replace(/^www\./, '').split(':')[0];
-}
-function isSameSiteHost(originUrl, req) {
-  try {
-    const o = new URL(String(originUrl).trim());
-    const fwdHost = String(req?.headers?.['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
-    const reqHost = String(req?.headers?.host || '').trim().toLowerCase();
-    const own = hostNoWww(fwdHost || reqHost);
-    const other = hostNoWww(o.hostname);
-    if (!own || !other) return false;
-    if (IS_PROD && o.protocol !== 'https:') return false;
-    return own === other || own.endsWith('.' + other) || other.endsWith('.' + own);
-  } catch { return false; }
-}
-
+// ─── CSRF (aceita same-origin sem Origin/Referer) ─────────
 function checkOrigin(req) {
-  const sameOrigin = reqHostOrigin(req);
-
-  if (!ALLOWED_ORIGINS.size && !sameOrigin) {
+  if (!ALLOWED_ORIGINS.size) {
     console.warn('[_lib] ALLOWED_ORIGINS não configurado. Bloqueando requisições mutantes.');
     return false;
   }
@@ -928,24 +728,26 @@ function checkOrigin(req) {
   const rawOrigin = req.headers?.origin;
   const referer = req.headers?.referer;
 
+  // 1) Origin presente → precisa estar em ALLOWED_ORIGINS
   if (rawOrigin) {
     const origin = normalizeOrigin(rawOrigin);
     if (!origin) return false;
-    if (ALLOWED_ORIGINS.has(origin) || (sameOrigin && origin === sameOrigin)) return true;
-    // Tolerância ao mesmo site (www/apex/subdomínio) e ao Host reescrito por proxy.
-    return isSameSiteHost(origin, req);
+    return ALLOWED_ORIGINS.has(origin);
   }
 
+  // 2) Referer presente → precisa bater com ALLOWED_ORIGINS
   if (referer) {
     try {
       const refOrigin = new URL(String(referer).trim()).origin;
-      if (ALLOWED_ORIGINS.has(refOrigin) || (sameOrigin && refOrigin === sameOrigin)) return true;
-      if (isSameSiteHost(refOrigin, req)) return true;
+      if (ALLOWED_ORIGINS.has(refOrigin)) return true;
     } catch {}
     return false;
   }
 
-  return false;
+  // 3) Origin e Referer ausentes = request same-origin do navegador
+  // (o navegador só envia Origin em cross-origin).
+  // CSRF permanece protegido por SameSite=Lax/Strict nos cookies.
+  return true;
 }
 
 function validatedOrigin(req) {
@@ -954,16 +756,11 @@ function validatedOrigin(req) {
   if (!raw) return null;
   const origin = normalizeOrigin(raw);
   if (!origin) return null;
-  if (ALLOWED_ORIGINS.has(origin)) return origin;
-  const sameOrigin = reqHostOrigin(req);
-  if (sameOrigin && origin === sameOrigin) return origin;
-  return isSameSiteHost(origin, req) ? origin : null;
+  return ALLOWED_ORIGINS.has(origin) ? origin : null;
 }
 
 // ─── HMAC ─────────────────────────────────────────────────
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
-const MAX_HMAC_TOKEN_LEN = 4096;
-const MAX_HMAC_AGE_MS = 24 * 3600 * 1000;
 
 function signHmac(payload, secret) {
   if (typeof secret !== 'string' || secret.length < 16) {
@@ -982,10 +779,9 @@ function signHmac(payload, secret) {
 }
 
 function verifyHmac(token, secret, maxAgeMs = 4 * 3600 * 1000) {
-  if (typeof token !== 'string' || token.length > MAX_HMAC_TOKEN_LEN) return null;
+  if (typeof token !== 'string' || token.length > 4096) return null;
   if (typeof secret !== 'string' || secret.length < 16) return null;
   if (!Number.isFinite(maxAgeMs) || maxAgeMs <= 0) return null;
-  if (maxAgeMs > MAX_HMAC_AGE_MS) return null;
 
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -1019,24 +815,6 @@ function verifyHmac(token, secret, maxAgeMs = 4 * 3600 * 1000) {
 
 // ─── Senha ────────────────────────────────────────────────
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-const SCRYPT_KEYLEN = 64;
-
-function generateScryptHash(password) {
-  return new Promise((resolve, reject) => {
-    try {
-      if (typeof password !== 'string' || password.length < 1 || password.length > 200) {
-        return reject(new Error('Senha inválida.'));
-      }
-      const salt = crypto.randomBytes(16);
-      crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_OPTS, (err, derived) => {
-        if (err) return reject(err);
-        resolve(`scrypt$${salt.toString('hex')}$${derived.toString('hex')}`);
-      });
-    } catch (e) {
-      reject(e);
-    }
-  });
-}
 
 function verifyScrypt(password, storedHash) {
   return new Promise((resolve) => {
@@ -1067,21 +845,6 @@ function timingSafeEq(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-// ─── DB não configurado (FIX 07/12/2026 — "não acessa os dados") ──────
-// O stub de degradação do _db.js lança code DATABASE_NOT_CONFIGURED quando
-// DATABASE_URL está ausente/inválida no ambiente. Isso é CONFIGURAÇÃO
-// ausente, não bug de código — deve virar 503 claro, nunca 500 genérico.
-// Erros podem chegar embrulhados (DrizzleQueryError → causa), então percorre
-// a cadeia de causes até 5 níveis. Usado por admin/stream/payments.
-function isDbNotConfiguredError(err) {
-  let current = err;
-  for (let depth = 0; current && depth < 5; depth++) {
-    if (String(current.code || '') === 'DATABASE_NOT_CONFIGURED') return true;
-    current = current.cause;
-  }
-  return false;
-}
-
 // ─── Exports ──────────────────────────────────────────────
 module.exports = {
   IS_PROD, VALID_PLANS, ALLOWED_ORIGINS,
@@ -1093,9 +856,7 @@ module.exports = {
   checkAndIncrement, resetBucket, hashRateLimitKey,
   audit,
   getPlanForUser, getPlanForUserDetailed, invalidatePlanCache,
-  normalizePlanCode, computePlanFromRows,
   checkOrigin, validatedOrigin,
   signHmac, verifyHmac,
-  generateScryptHash, verifyScrypt, timingSafeEq,
-  isDbNotConfiguredError,
+  verifyScrypt, timingSafeEq,
 };

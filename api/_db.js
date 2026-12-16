@@ -1,14 +1,12 @@
 'use strict';
 
 /* ============================================================
-   api/_db.js — Conexão Neon PostgreSQL + Drizzle ORM (v4)
+   api/_db.js — Conexão Neon PostgreSQL + Drizzle ORM (v3 — final)
    ------------------------------------------------------------
    - Driver: neon-serverless (WebSocket) para transações reais
    - checkDatabase testa o pool (não o HTTP) com timeout externo
    - Listener de erro no pool
-   - closeDatabase idempotente (NÃO registra sinais aqui;
-     o ponto de entrada da aplicação deve chamar closeDatabase
-     em SIGTERM/SIGINT se rodar em processo persistente)
+   - closeDatabase idempotente (SIGTERM + SIGINT)
    - REGRA ARQUITETURAL:
        db    → CRUD, Drizzle, transações, pg_advisory_xact_lock
        sql   → consultas independentes (neon HTTP); NUNCA dentro
@@ -33,6 +31,8 @@ const schema = require('../src/schema.js');
 neonConfig.webSocketConstructor = ws;
 
 // ─── Helpers de configuração ────────────────────────────────
+// [FIX P1] valida inteiro positivo dentro de faixa; falha explícita em vez de
+// aceitar decimais, negativos ou strings inválidas silenciosamente.
 function positiveIntegerFromEnv(name, fallback, max = Number.MAX_SAFE_INTEGER) {
   const raw = process.env[name];
   if (raw === undefined || String(raw).trim() === '') return fallback;
@@ -46,6 +46,7 @@ function positiveIntegerFromEnv(name, fallback, max = Number.MAX_SAFE_INTEGER) {
 
 // ─── Validação da configuração ───────────────────────────────
 function getDatabaseUrl() {
+  // [FIX P2] normaliza espaços acidentais
   const value = process.env.DATABASE_URL?.trim();
   if (!value || typeof value !== 'string') {
     throw new Error('[DATABASE] DATABASE_URL não foi configurada.');
@@ -68,103 +69,51 @@ function getDatabaseUrl() {
   return value;
 }
 
-// ─── Inicialização (tolerante a configuração ausente) ────────
-// DB-01 (04/12/2026 — "ainda não mostra os álbuns"): antes, getDatabaseUrl()
-// rodava no LOAD do módulo e qualquer problema de configuração (DATABASE_URL
-// ausente no ambiente Production da Vercel, valor inválido etc.) derrubava a
-// função serverless com FUNCTION_INVOCATION_FAILED — a Vercel respondia uma
-// página HTML de erro, o fetch do site falhava e o visitante via apenas
-// "Catálogo temporariamente indisponível", sem diagnóstico possível.
-// Agora o módulo carrega SEMPRE; configuração ausente vira estado consultável
-// (DB_CONFIGURED / DB_CONFIG_ERROR), as APIs respondem JSON claro (503) e o
-// endpoint /api/health permite diagnosticar pelo navegador.
-let databaseUrl = null;
-let dbConfigError = null;
-try {
-  databaseUrl = getDatabaseUrl();
-} catch (err) {
-  dbConfigError = err;
-}
+// ─── Inicialização ───────────────────────────────────────────
+const databaseUrl = getDatabaseUrl();
 
-const DB_CONFIGURED = !dbConfigError;
-const DB_CONFIG_ERROR = dbConfigError
-  ? String(dbConfigError.message || 'DATABASE_URL ausente ou inválida.')
-  : null;
+const sqlNeon = neon(databaseUrl);
 
-// Stub de consulta: função lançável (api/* chamam sql`...` como tagged template).
-const notConfiguredQuery = () => {
-  throw Object.assign(
-    new Error(`[DATABASE] ${DB_CONFIG_ERROR || 'DATABASE_URL não configurada — consultas indisponíveis.'}`),
-    { code: 'DATABASE_NOT_CONFIGURED' }
-  );
-};
+// [FIX P1] limites validados por positiveIntegerFromEnv
+// [FIX P2] contrato documentado: DATABASE_POOL_MAX × nº_instâncias ≤ limite Neon
+const POOL_MAX = positiveIntegerFromEnv('DATABASE_POOL_MAX', 5, 20);
+const POOL_CONNECTION_TIMEOUT_MS = positiveIntegerFromEnv(
+  'DATABASE_CONNECTION_TIMEOUT_MS',
+  10_000
+);
+const POOL_IDLE_TIMEOUT_MS = positiveIntegerFromEnv(
+  'DATABASE_IDLE_TIMEOUT_MS',
+  30_000
+);
 
-const sqlNeon = DB_CONFIGURED ? neon(databaseUrl) : notConfiguredQuery;
+const pool = new Pool({
+  connectionString: databaseUrl,
+  max: POOL_MAX,
+  connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
+  idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
+});
 
-let pool = null;
-let db = null;
-let POOL_MAX = 5;
+pool.on('error', (error) => {
+  console.error('[DATABASE] Erro no pool:', error.code || 'POOL_ERROR');
+});
 
-if (DB_CONFIGURED) {
-  // Contrato operacional: POOL_MAX × nº de instâncias simultâneas ≤ limite do plano Neon.
-  // Documentar e monitorar. Default conservador (5) para serverless.
-  // Variáveis numéricas inválidas NÃO derrubam mais o módulo (caem no default).
-  try {
-    POOL_MAX = positiveIntegerFromEnv('DATABASE_POOL_MAX', 5, 20);
-  } catch { POOL_MAX = 5; }
-
-  let connectionTimeoutMs = 10_000;
-  let idleTimeoutMs = 30_000;
-  try {
-    connectionTimeoutMs = positiveIntegerFromEnv('DATABASE_CONNECTION_TIMEOUT_MS', 10_000, 120_000);
-  } catch { connectionTimeoutMs = 10_000; }
-  try {
-    idleTimeoutMs = positiveIntegerFromEnv('DATABASE_IDLE_TIMEOUT_MS', 30_000, 600_000);
-  } catch { idleTimeoutMs = 30_000; }
-
-  pool = new Pool({
-    connectionString: databaseUrl,
-    max: POOL_MAX,
-    connectionTimeoutMillis: connectionTimeoutMs,
-    idleTimeoutMillis: idleTimeoutMs,
-  });
-
-  pool.on('error', (error) => {
-    console.error('[DATABASE] Erro no pool:', error.code || 'POOL_ERROR');
-  });
-
-  db = drizzle({ client: pool, schema });
-} else {
-  // Stub de degradação: qualquer consulta lança erro CLARO e CAPTURÁVEL
-  // (code DATABASE_NOT_CONFIGURED) — os handlers já respondem JSON 503.
-  const notConfigured = () => {
-    throw Object.assign(
-      new Error(`[DATABASE] ${DB_CONFIG_ERROR || 'DATABASE_URL não configurada — consultas indisponíveis.'}`),
-      { code: 'DATABASE_NOT_CONFIGURED' }
-    );
-  };
-  db = new Proxy({}, { get: () => notConfigured });
-  pool = { query: notConfigured, end: async () => {}, on: () => {} };
-}
+const db = drizzle({ client: pool, schema });
 
 // ─── Diagnóstico ─────────────────────────────────────────────
-// O timeout externo libera a função. O query_timeout tenta encerrar a
-// consulta no driver; em @neondatabase/serverless ele pode não ser honrado
-// pela versão instalada — o timeout externo continua garantindo o retorno.
-// DB-01: valor inválido da variável não derruba o módulo (cai no default).
-let CHECK_DB_TIMEOUT_MS = 5_000;
-try {
-  CHECK_DB_TIMEOUT_MS = positiveIntegerFromEnv('DATABASE_CHECK_TIMEOUT_MS', 5_000, 60_000);
-} catch { CHECK_DB_TIMEOUT_MS = 5_000; }
+// [FIX P1] timeout externo + timeout de consulta no driver.
+// O timeout externo libera a função; o timeout do driver tenta encerrar a
+// consulta para não ocupar conexão. O pool compartilhado NÃO é destruído.
+const CHECK_DB_TIMEOUT_MS = positiveIntegerFromEnv(
+  'DATABASE_CHECK_TIMEOUT_MS',
+  5_000
+);
 
 async function checkDatabase() {
-  // DB-01: sem configuração, responde diagnóstico claro sem tocar no pool.
-  if (!DB_CONFIGURED) {
-    return { available: false, connected: false, configured: false };
-  }
-
   let timer = null;
   try {
+    // query_timeout é suportado por drivers node-postgres (inclui o pool
+    // do neon-serverless). Se a versão instalada não honrar, o timeout
+    // externo continua garantindo o retorno da função.
     const queryPromise = pool.query({
       text: 'SELECT 1 AS connected',
       query_timeout: CHECK_DB_TIMEOUT_MS,
@@ -192,10 +141,6 @@ async function checkDatabase() {
 }
 
 // ─── Encerramento controlado (idempotente) ─────────────────
-// NÃO registramos process.on aqui: quem importa este módulo decide quando
-// encerrar. Em ambiente serverless, não dependa de sinal. Em processo
-// persistente, o ponto de entrada deve chamar closeDatabase() em
-// SIGTERM/SIGINT com timeout de segurança.
 let closePromise = null;
 
 function closeDatabase() {
@@ -215,8 +160,6 @@ module.exports = {
   sqlNeon,               // alias mantido (compat com chamadas antigas)
   drizzleSql,
   schema,
-  DB_CONFIGURED,         // DB-01: true = DATABASE_URL válida presente
-  DB_CONFIG_ERROR,       // DB-01: mensagem do erro de configuração (ou null)
   eq, and, or, asc, desc, inArray,
   gt, gte, lt, lte, ne,
   isNull, isNotNull, count,
