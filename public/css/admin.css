@@ -1592,7 +1592,11 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
    escolher uma seção. A área de conteúdo passa a ocupar a
    largura inteira em qualquer tela.
    ════════════════════════════════════════════════════════════ */
-#adminSite .admin-layout { display: block; }
+/* ADM-TAB (16/12/2026): !important por segurança — o inline style
+   display:grid do showAdminDashboard() sobrescreveria este block e o
+   conteúdo ficava espremido numa coluna estreita (bug tablet). O
+   !important no stylesheet vence inline style sem !important. */
+#adminSite .admin-layout { display: block !important; }
 #adminSite .admin-main {
   max-width: 1100px;
   width: 100%;
@@ -1708,6 +1712,21 @@ body.admin-drawer-open #adminSite .admin-drawer-backdrop {
   margin: 0;
   font-size: 1.3rem;
   font-weight: 700;
+}
+
+/* ADM-TAB (16/12/2026): tablet (retrato ~700–900px e paisagem pequena) —
+   o padding de desktop (2rem 3rem) e o topbar de uma linha só estouram
+   nessa faixa. Quebra o topbar em duas linhas e afrouxa os paddings.
+   Fica ANTES do media de celular (640px) para o celular continuar
+   vencendo onde os dois se sobrepõem. */
+@media (max-width: 900px) {
+  #adminSite .admin-main { padding: 1.5rem 1.5rem 110px; }
+  #adminSite .admin-topbar {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  #adminSite .admin-topbar h1 { font-size: 1.6rem; }
+  #adminSite .admin-topbar .actions { flex-wrap: wrap; gap: 0.5rem; }
 }
 
 /* Celular: substitui a faixa horizontal de pílulas do ADM-NAV
