@@ -778,3 +778,19 @@ function syncMediaSessionPosition() {
     });
   } catch { /* estado mudou entre frames — ignora */ }
 }
+
+// BG-01 (16/12/2026 — "continuar tocando com a tela apagada"): o miniplayer
+// do painel também segue tocando com a tela em descanso. Refino: quando a
+// aba do painel dorme e volta, reafirma metadata + estado + posição da
+// notificação de mídia — sem pausar nem recomeçar nada.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!('mediaSession' in navigator)) return;
+  if (MP.el && !MP.el.paused) {
+    const bgTrack = currentTrack();
+    if (bgTrack) {
+      try { updateMediaSession(bgTrack, MP.activeVersion || MP.version); } catch { /* noop */ }
+    }
+  }
+  try { setMediaSessionState(); } catch { /* noop */ }
+});
