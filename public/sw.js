@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v38'; // BUMP (ADM-HAMB, 16/12/2026): menu do painel admin virou gaveta retrátil — botão de três linhas abre, X fecha (também Esc, clique no fundo e ao escolher seção); conteúdo ocupa a largura inteira. Mexe em index.html, css/admin.css (bloco ADM-HAMB) e js/admin/index.js. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1012 casaria com o admin.css antigo em cache), então sem este bump o painel continuaria com o menu antigo para quem já visitou.
+const CACHE_VERSION = 'jm-v39'; // BUMP (ADM-TAB, 16/12/2026): correção do painel admin em tablet — o showAdminDashboard() setava display:grid inline no #adminDashboard, que sobrescrevia o display:block do layout em gaveta (ADM-HAMB); sem grid-template-columns o conteúdo ficava espremido numa coluna estreita à esquerda e o resto da tela em preto (retrato e paisagem). Agora: auth.js seta 'block', admin.css blindou com !important e ganhou media query de tablet. Mexe em js/admin/auth.js, css/admin.css, index.html. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1013 casaria com o admin.css antigo em cache), então sem este bump o painel continuaria quebrado para quem já visitou.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
