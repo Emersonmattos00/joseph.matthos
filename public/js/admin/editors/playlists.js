@@ -132,8 +132,8 @@ function renderPlaylistCard(pl, i, total, albums) {
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong>${esc(pl.title || 'Playlist')}</strong>
         <div>
-          <button class="btn btn-ghost btn-sm" data-action="edit" data-i="${i}"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span> Editar</button>
-          <button class="btn btn-ghost btn-sm btn-danger" data-action="remove" data-i="${i}" aria-label="Remover playlist"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span></button>
+          <button class="btn btn-ghost btn-sm" data-action="edit" data-i="${i}">✏ Editar</button>
+          <button class="btn btn-ghost btn-sm" data-action="remove" data-i="${i}" style="color:#ff4d4d;">🗑</button>
         </div>
       </div>
       <div style="font-size:0.85rem;color:#888;margin-top:0.5rem;">

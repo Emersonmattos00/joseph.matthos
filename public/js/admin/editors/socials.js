@@ -86,9 +86,9 @@ export function renderSocialEditor(content = AdminState.content) {
             ${esc(safe.label || LABEL_BY_KEY[network] || network)}
             ${!isKnownNetwork ? '<span class="hint" style="color:#f0a100;font-size:0.7rem;">(rede antiga)</span>' : ''}
           </strong>
-          <button type="button" class="btn btn-ghost btn-sm btn-danger"
+          <button type="button" class="btn btn-ghost btn-sm"
                   data-action="remove" data-i="${i}"
-                  aria-label="Remover"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span></button>
+                  style="color:#ff4d4d;" aria-label="Remover">🗑</button>
         </div>
 
         <div class="form-row">
