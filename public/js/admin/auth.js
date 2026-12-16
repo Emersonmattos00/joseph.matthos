@@ -30,7 +30,12 @@ export function showAdminLogin() {
 
 export function showAdminDashboard() {
   setDisplay('adminLogin', 'none');
-  setDisplay('adminDashboard', 'grid');
+  // ADM-TAB (16/12/2026): 'block' e não 'grid' — o inline style vence o
+  // stylesheet, e com o layout em gaveta (ADM-HAMB) o CSS é display:block.
+  // Com 'grid' inline o painel virava um grid SEM template-columns: o
+  // conteúdo ficava espremido numa coluna estreita à esquerda e o resto
+  // da tela em preto (bug de tablet retrato/paisagem).
+  setDisplay('adminDashboard', 'block');
 }
 
 export function showLoginForm() {
