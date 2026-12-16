@@ -749,197 +749,150 @@ body.player-page [role="slider"]:focus-visible {
   background: var(--gold-soft);
 }
 
-/* ─── 11. MINI-PLAYER ─── */
-.mini-player {
+/* ─── 11. MINI-PLAYER (barra estilo painel administrativo) ─── */
+.mini-player--bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  height: calc(72px + var(--safe-bottom));
-  background: var(--bg-panel);
+  height: calc(64px + var(--safe-bottom));
+  background: #101013;
+  border-top: 1px solid var(--border-soft);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1.5rem;
-  border-top: 1px solid var(--border-soft);
+  gap: 1rem;
+  padding: 0 1rem;
   z-index: 9999;
-  box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, .45);
 }
 
-/* Lado Esquerdo: Capa e Info */
-.mini-left {
+.mini-bar-left {
   display: flex;
   align-items: center;
-  flex: 1;
+  gap: .75rem;
+  flex: 1 1 0;
   min-width: 0;
 }
-
-.mini-cover {
-  width: 48px;
-  height: 48px;
+.mini-bar-left .mini-cover {
+  width: 42px;
+  height: 42px;
   border-radius: 6px;
-  background: #333;
-  background-size: cover;
-  background-position: center;
-  margin-right: 12px;
+  background: #333 center/cover no-repeat;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
 }
-
-.mini-info {
+.mini-bar-left .mini-info {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   min-width: 0;
-  overflow: hidden;
 }
-
-.mini-title {
-  font-weight: 600;
+.mini-bar-left .mini-title {
+  font-size: .85rem;
+  font-weight: 700;
+  color: #fff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.9rem;
-  color: #fff;
-  line-height: 1.2;
 }
-
-.mini-artist {
-  font-size: 0.75rem;
+.mini-bar-left .mini-artist {
+  font-size: .72rem;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 2px;
 }
 
-/* Lado Central: Controles + Anel */
-.mini-center {
+.mini-bar-center {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: .5rem;
   flex-shrink: 0;
 }
-
-.mini-controls {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-}
-
-.mini-controls button {
+.mini-bar-ctrl {
   background: none;
   border: none;
-  color: #fff;
+  color: var(--text-dim);
   cursor: pointer;
-  display: flex;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  transition: transform 0.2s, opacity 0.2s;
-}
-
-.mini-controls button:hover {
-  transform: scale(1.1);
-  opacity: 0.8;
-}
-
-/* Anel de Progresso do Mini-Player */
-.mini-progress-ring-container {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 0.5rem;
-}
-
-.mini-progress-ring {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform: rotate(-90deg);
-  pointer-events: none;
-}
-
-.mini-progress-ring-circle {
-  stroke-dasharray: 138.23; /* 2 * PI * 22 */
-  stroke-dashoffset: 138.23;
-  transition: stroke-dashoffset 0.2s linear;
-  stroke-linecap: round;
-}
-
-#miniPlayBtn {
-  position: relative;
-  z-index: 2;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-panel);
   border-radius: 50%;
-  color: var(--gold);
-  transition: transform 0.2s;
-  padding: 0;
+  transition: color .15s, background .15s;
+}
+.mini-bar-ctrl:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .08);
+}
+.mini-bar-play {
+  background: var(--gold);
+  color: #0b0a0c;
+  border: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .15s, transform .15s;
+}
+.mini-bar-play:hover {
+  background: var(--gold-soft);
+  transform: scale(1.05);
 }
 
-#miniPlayBtn:hover {
-  transform: scale(1.1);
-}
-
-/* Lado Direito: Ações Extra */
-.mini-right {
+.mini-bar-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.8rem;
-  flex: 1;
+  gap: .5rem;
+  flex: 1 1 0;
 }
-
-.mini-action {
-  background: none;
-  border: none;
+.mini-preview-badge {
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--gold);
+  border: 1px solid rgba(212, 175, 55, .45);
+  border-radius: 999px;
+  padding: .15rem .5rem;
+  white-space: nowrap;
+}
+.mini-time {
+  font-size: .75rem;
   color: var(--text-dim);
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mini-volume-wrap {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 0.4rem;
-  border-radius: 50%;
-  transition: color 0.2s, background 0.2s;
+  gap: .4rem;
+}
+.mini-volume-bar {
+  width: 90px;
+  height: 4px;
+  background: rgba(255, 255, 255, .2);
+  border-radius: 4px;
+  cursor: pointer;
+  position: relative;
+}
+.mini-volume-fill {
+  height: 100%;
+  width: 80%;
+  background: var(--gold);
+  border-radius: 4px;
 }
 
-.mini-action:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.mini-action.active {
-  color: var(--green);
-}
-
-/* Responsividade do Mini-Player */
-@media (max-width: 600px) {
-  .mini-right {
-    gap: 0.4rem;
-  }
-  .mini-action {
-    padding: 0.2rem;
-  }
-  .mini-center {
-    margin: 0 0.5rem;
-  }
-  .mini-controls {
-    gap: 0.5rem;
-  }
-  .mini-player {
-    padding: 0 1rem;
-  }
-  #miniShareBtn {
-    display: none;
-  }
+@media (max-width: 768px) {
+  .mini-volume-wrap,
+  .mini-time,
+  .mini-preview-badge { display: none; }
+  .mini-bar-left { flex: 1; }
+  .mini-bar-center { margin: 0 auto; }
+  .mini-bar-right { flex: 0 0 auto; }
 }
 
 /* ─── 12. ESTADO DE BUFFERING ─── */
@@ -1681,5 +1634,131 @@ body.player-page [role="slider"]:focus-visible {
 @media (max-width: 600px) {
   .tab-heading {
     margin: 0.35rem auto 0.7rem;
+  }
+}
+
+/* ─── 21. LISTA DE MÚSICAS PADRONIZADA COM O CABEÇALHO ─── */
+#tab-music .album-tracklist-header,
+#tab-music .music-item {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+#tab-music .music-item {
+  display: grid;
+  grid-template-columns: 28px 44px 1fr auto auto;
+  align-items: center;
+  gap: .75rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+
+.music-item-number {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-item-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: #2a2a2a center/cover no-repeat;
+  flex-shrink: 0;
+}
+
+.music-item-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.music-item-title {
+  font-size: .95rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-item.playing .music-item-title { color: var(--green); }
+.music-item-artist {
+  font-size: .78rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-item-duration {
+  font-size: .78rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 40px;
+  text-align: right;
+}
+
+.music-item-actions {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  justify-content: flex-end;
+}
+.music-item-actions .action-icon {
+  width: 30px;
+  height: 30px;
+  opacity: .65;
+  color: var(--text-dim);
+}
+.music-item:hover .music-item-actions .action-icon { opacity: 1; }
+.music-item-actions .action-icon.liked { color: var(--green); opacity: 1; }
+.music-item-actions .action-icon.liked svg path { fill: currentColor; stroke: currentColor; }
+
+/* ─── 22. CABEÇALHO DA ABA LETRA COM AÇÕES (Assinar / Alugar) ─── */
+.tab-heading--lyrics {
+  width: auto;
+  max-width: calc(100% - 2rem);
+  margin-left: auto;
+  margin-right: auto;
+  justify-content: flex-start;
+  gap: .6rem;
+  padding-right: .4rem;
+}
+.tab-heading--lyrics .tab-heading-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-shrink: 0;
+}
+.btn-rent-header {
+  background: transparent;
+  color: var(--gold);
+  border: 1px solid rgba(212, 175, 55, .5);
+  padding: .35rem .9rem;
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: .78rem;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.btn-rent-header:hover {
+  background: rgba(212, 175, 55, .12);
+  color: #fff;
+}
+@media (max-width: 480px) {
+  .tab-heading--lyrics .tab-heading-label {
+    font-size: .62rem;
+  }
+  .btn-subscribe-header,
+  .btn-rent-header {
+    padding: .3rem .7rem;
+    font-size: .7rem;
   }
 }
