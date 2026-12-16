@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v36'; // BUMP (ADM-NAV, 16/12/2026): menu do painel admin estilo Spotify — index.html com ícones SVG no lugar de emojis + css/admin.css com botões arredondados/hover/ativo. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1010 casaria com o admin.css antigo em cache), então sem este bump o painel continuaria com o menu antigo para quem já visitou.
+const CACHE_VERSION = 'jm-v37'; // BUMP (ADM-BTN, 16/12/2026): botões internos do painel admin com o mesmo tratamento Spotify do menu — css/admin.css (pílulas, primário verde, danger vermelho, paginação, btn-retry) + index.html com SVG no lugar de emojis + editores JS com ícones SVG e classe btn-danger. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1011 casaria com o admin.css antigo em cache), então sem este bump os botões continuariam no estilo antigo para quem já visitou.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
