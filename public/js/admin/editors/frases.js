@@ -116,11 +116,10 @@ function renderFrase(f, i, total) {
           <strong>Frase ${i + 1}</strong>
         </div>
         <button type="button"
-                class="btn btn-ghost btn-sm"
+                class="btn btn-ghost btn-sm btn-danger"
                 data-action="remove"
                 data-i="${i}"
-                style="color:var(--danger);"
-                aria-label="Remover frase ${i + 1}">🗑 Remover</button>
+                aria-label="Remover frase ${i + 1}"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span> Remover</button>
       </div>
 
       <div class="form-group">

@@ -884,8 +884,8 @@ function renderAlbumBlock(album) {
         <div class="album-actions">
           <button class="btn btn-ghost btn-sm" data-album-queue="${escAttr(album.id)}" type="button" title="Tocar álbum no miniplayer">▶ Tocar</button>
           <button class="btn btn-ghost btn-sm" data-album-download="${escAttr(album.id)}" type="button" title="Baixar">⬇</button>
-          <button class="btn btn-ghost btn-sm" data-album-edit="${escAttr(album.id)}" type="button" title="Editar">✎</button>
-          <button class="btn btn-ghost btn-sm" data-album-delete="${escAttr(album.id)}" type="button" title="Excluir">🗑</button>
+          <button class="btn btn-ghost btn-sm" data-album-edit="${escAttr(album.id)}" type="button" title="Editar"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span></button>
+          <button class="btn btn-ghost btn-sm" data-album-delete="${escAttr(album.id)}" type="button" title="Excluir"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span></button>
           <button class="album-toggle" data-album-toggle="${escAttr(album.id)}" type="button" aria-expanded="${isExpanded}">${isExpanded ? '▲' : '▼'}</button>
         </div>
       </div>
@@ -989,11 +989,11 @@ function renderTrackRow(albumId, track, idx) {
           <button class="btn btn-ghost btn-sm"
                   data-track-edit="${escAttr(String(track.id))}"
                   data-track-album="${escAttr(albumId)}"
-                  type="button">✎ Editar</button>
+                  type="button"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span> Editar</button>
           <button class="btn btn-ghost btn-sm"
                   data-track-delete="${escAttr(String(track.id))}"
                   data-track-album="${escAttr(albumId)}"
-                  type="button">🗑</button>
+                  type="button" aria-label="Excluir faixa"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span></button>
         </div>
       </td>
     </tr>`;
@@ -1096,7 +1096,7 @@ function openTrackModal(albumId, track) {
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
         <button class="btn btn-outline btn-sm" data-upload-preview type="button">⬆ Enviar</button>
         <button class="btn btn-ghost btn-sm" data-test-preview type="button" ${t.previewPath ? '' : 'disabled'}>▶ Testar</button>
-        <button class="btn btn-ghost btn-sm" data-set-path-preview type="button" title="Apontar para um objeto que já existe no R2">✎ Caminho</button>
+        <button class="btn btn-ghost btn-sm" data-set-path-preview type="button" title="Apontar para um objeto que já existe no R2"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span> Caminho</button>
       </div>
       <input type="file" id="trackPreviewInput" accept="audio/*" hidden>
     </div>
@@ -1106,7 +1106,7 @@ function openTrackModal(albumId, track) {
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
         <button class="btn btn-outline btn-sm" data-upload-full type="button">⬆ Enviar</button>
         <button class="btn btn-ghost btn-sm" data-test-full type="button" ${t.fullPath ? '' : 'disabled'}>▶ Testar</button>
-        <button class="btn btn-ghost btn-sm" data-set-path-full type="button" title="Apontar para um objeto que já existe no R2">✎ Caminho</button>
+        <button class="btn btn-ghost btn-sm" data-set-path-full type="button" title="Apontar para um objeto que já existe no R2"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span> Caminho</button>
       </div>
       <input type="file" id="trackFullInput" accept="audio/*" hidden>
     </div>

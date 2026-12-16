@@ -257,7 +257,7 @@ export function renderPlansEditor(content = AdminState.content) {
             <strong>${esc(plan.name || 'Plano')}</strong>
             ${plan.badge ? `<span class="hint" style="color:var(--accent);margin-left:8px;">${esc(plan.badge)}</span>` : ''}
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="edit" data-i="${index}">✏ Editar</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="edit" data-i="${index}"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></span> Editar</button>
         </div>
         <div style="color:var(--text-dim);font-size:0.8rem;margin-top:0.5rem;">
           <code>${esc(plan.id)}</code> · sufixo <code>${esc(plan.suffix)}</code>${featured}${disabled}
@@ -365,7 +365,7 @@ function openPlanModal(content, index) {
       <div class="track-editor" style="border:1px solid #333;padding:0.8rem;margin-bottom:0.5rem;border-radius:6px;">
         <div class="track-head" style="display:flex;justify-content:space-between;margin-bottom:0.5rem;">
           <strong style="font-size:0.85rem;">Recurso ${featureIndex + 1}</strong>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="remove-feature" data-fi="${featureIndex}" style="color:#ff4d4d;">🗑 Remover</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-danger" data-action="remove-feature" data-fi="${featureIndex}"><span class="ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span> Remover</button>
         </div>
         <div class="form-row">
           <div class="form-group">
