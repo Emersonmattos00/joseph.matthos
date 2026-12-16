@@ -285,48 +285,6 @@
     </div>
   </div>
 
-  <!-- MINI-PLAYER (estilo painel administrativo — imagem 1) -->
-  <div id="miniPlayer" class="mini-player mini-player--bar" role="region" aria-label="Mini-player" style="display: none;">
-    <div class="mini-bar-left">
-      <div class="mini-cover" id="miniCover" aria-hidden="true"></div>
-      <div class="mini-info">
-        <div class="mini-title" id="miniTitle">Nenhuma música</div>
-        <div class="mini-artist" id="miniArtist">Joseph Matthos</div>
-      </div>
-    </div>
-
-    <div class="mini-bar-center">
-      <button type="button" class="mini-bar-ctrl" id="miniPrevBtn" aria-label="Anterior">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-      </button>
-      <button type="button" class="mini-bar-play" id="miniPlayBtn" aria-label="Play/Pause">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-      </button>
-      <button type="button" class="mini-bar-ctrl" id="miniNextBtn" aria-label="Próxima">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-      </button>
-    </div>
-
-    <div class="mini-bar-right">
-      <span class="mini-preview-badge" id="miniPreviewBadge">PRÉVIA</span>
-      <span class="mini-time" id="miniTime">0:00 / 0:00</span>
-      <button type="button" class="mini-bar-ctrl" id="miniMenuBtn" aria-label="Opções">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-      </button>
-      <div class="mini-volume-wrap">
-        <button type="button" class="mini-bar-ctrl" id="miniMuteBtn" aria-label="Mudo">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
-        </button>
-        <div class="mini-volume-bar" id="miniVolumeBar" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" tabindex="0">
-          <div class="mini-volume-fill" id="miniVolumeFill"></div>
-        </div>
-      </div>
-      <button type="button" class="mini-bar-ctrl" id="miniCloseBtn" aria-label="Fechar mini-player">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-      </button>
-    </div>
-  </div>
-
   <script type="module" src="/js/player.js?v=48"></script>
   <!-- AUDIT 06/12/2026: registro do SW no player (mesmo escopo '/', idempotente). -->
   <script>
