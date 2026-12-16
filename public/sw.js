@@ -6,24 +6,21 @@
    - JS do admin: network-first (NUNCA cacheado)
    - API: NUNCA cacheada (incluindo /api/stream)
    - Range requests (áudio): passam direto, sem interceptação
-   - Cross-origin (Cloudflare CDN / Backblaze B2): passam direto
+   - Cross-origin (Cloudflare CDN / R2): passam direto
    - Imagens: fallback para placeholder SVG em caso de falha
+
+   v35 (15/12/2026): player.html/player.js/player.css/miniplayer.js
+   entram no precache e usam network-first — antes o cache-first com
+   ignoreSearch servia a versão antiga do player mesmo após deploy
+   (?v= não furava o cache), por isso o cabeçalho da letra e o
+   document.title não apareciam.
 
    ⚠️  Ao fazer deploy de mudanças nos assets, bumpe CACHE_VERSION
    ⚠️  Arquivos em /js/admin/** NÃO entram no cache — sempre frescos
    ⚠️  /api/** NUNCA é interceptada — sempre vai à rede
-
-   🛡️  SEGURANÇA
-   ------------------------------------------------------------
-   - URLs do CDN da Cloudflare NUNCA são cacheadas
-   - O player pede /api/stream toda vez → URL nova a cada request
-   - Por isso há 3 guardas redundantes abaixo:
-       1. url.pathname.startsWith('/api/')
-       2. url.origin !== self.location.origin
-       3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v24'; // <-- BUMPEI A VERSÃO PARA FORÇAR ATUALIZAÇÃO
+const CACHE_VERSION = 'jm-v35';
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -36,11 +33,17 @@ const CACHE_STATIC = [
   '/politica-privacidade.html',
   '/termos-uso.html',
 
+  // Player
+  '/player.html',
+  '/css/player.css',
+  '/js/player.js',
+  '/js/miniplayer.js',
+  '/js/utils.js',
+
   // CSS
   '/css/style.css',
 
   // JS — site público
-  '/js/utils.js',
   '/js/config.js',
   '/js/site.js',
 
@@ -114,8 +117,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, B2, MP)
-  //    O áudio vem de cdn.josephmatthos.com.br — o SW nem vê.
+  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, MP)
   if (url.origin !== self.location.origin) return;
 
   // 3) Guarda: NUNCA intercepta /api/* (inclui /api/stream)
@@ -137,6 +139,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // ── Assets estáticos → cache-first + revalidate em background
+  //    (player.* usa network-first dentro de handleAsset)
   event.respondWith(handleAsset(req));
 });
 
@@ -156,7 +159,7 @@ async function handleNavigation(req) {
     return res;
   } catch {
     const cached =
-      (await caches.match(req)) ||
+      (await caches.match(req, { ignoreSearch: true })) ||
       (await caches.match('/offline.html'));
 
     if (cached) return cached;
@@ -183,7 +186,28 @@ async function handleAdminAsset(req) {
 }
 
 async function handleAsset(req) {
-  const cached = await caches.match(req);
+  const url = new URL(req.url);
+  const isPlayerAsset =
+    url.pathname === '/player.html' ||
+    url.pathname === '/js/player.js' ||
+    url.pathname === '/js/miniplayer.js' ||
+    url.pathname === '/css/player.css';
+
+  // Player (HTML/JS/CSS): network-first para refletir deploys sem
+  // esperar o próximo bump. Se a rede falhar, cai no cache abaixo.
+  if (isPlayerAsset && navigator.onLine) {
+    try {
+      const res = await fetch(req);
+      if (res && res.ok && res.status === 200 && res.type === 'basic') {
+        const clone = res.clone();
+        caches.open(CACHE_VERSION).then((c) => c.put(req, clone)).catch(() => {});
+      }
+      return res;
+    } catch { /* cai no cache */ }
+  }
+
+  // Cache-first (M-4: ignoreSearch casa "/js/site.js?v=1002" com "/js/site.js")
+  const cached = await caches.match(req, { ignoreSearch: true });
 
   if (cached) {
     if (navigator.onLine) {
