@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v35'; // BUMP (NAV-01, 16/12/2026): navegação da discografia — busca, ordenação A–Z/Z–A, contador e "Ver todos" em grade, no index.html + site.js + style.css. O fetch de assets usa ignoreSearch:true, então o ?v= novo NÃO invalida o cache antigo por si só; sem este bump, visitantes continuariam com site.js/style.css velhos.
+const CACHE_VERSION = 'jm-v36'; // BUMP (ADM-NAV, 16/12/2026): menu do painel admin estilo Spotify — index.html com ícones SVG no lugar de emojis + css/admin.css com botões arredondados/hover/ativo. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1010 casaria com o admin.css antigo em cache), então sem este bump o painel continuaria com o menu antigo para quem já visitou.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
