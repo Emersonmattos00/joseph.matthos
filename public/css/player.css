@@ -749,310 +749,197 @@ body.player-page [role="slider"]:focus-visible {
   background: var(--gold-soft);
 }
 
-/* ─── 11. MINI-PLAYER (PMP-01 — mesma pílula do painel administrativo) ─── */
-.amp-root {
+/* ─── 11. MINI-PLAYER ─── */
+.mini-player {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  width: min(780px, calc(100vw - 24px));
-  border-radius: 16px;
-  background: rgba(20, 20, 22, 0.94);
-  backdrop-filter: blur(24px) saturate(1.2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  z-index: 850;
-  color: #e5e5e5;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  overflow: visible;
-}
-.amp-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: #b3b3b3;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: color 0.15s ease, transform 0.15s ease;
-  flex: 0 0 auto;
-  position: relative;
-}
-.amp-btn:hover { color: #fff; }
-.amp-btn:focus-visible { outline: 2px solid #1ed760; outline-offset: 2px; }
-.amp-btn svg { display: block; }
-.amp-btn.is-on { color: #1ed760; }
-.amp-btn.is-on::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: -4px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #1ed760;
-  transform: translateX(-50%);
-}
-.amp-btn--play {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #fff;
-  color: #0b0a0c;
-}
-.amp-btn--play:hover {
-  color: #000;
-  transform: scale(1.06);
-}
-.amp-btn--play svg { width: 18px; height: 18px; }
-.amp-btn--play:active { transform: scale(0.98); }
-
-.amp-progress {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.25);
-  border-radius: 16px 16px 0 0;
-  cursor: pointer;
-  touch-action: none;
-}
-.amp-progress__fill {
-  width: 0%;
-  height: 100%;
-  background: #fff;
-  border-radius: inherit;
-  position: relative;
-}
-.amp-progress__thumb {
-  position: absolute;
-  top: 50%;
-  left: 0%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  transform: translate(-50%, -50%);
-  opacity: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
-  pointer-events: none;
-}
-.amp-progress:hover .amp-progress__fill { background: #1ed760; }
-.amp-progress:hover .amp-progress__thumb { opacity: 1; background: #1ed760; }
-.amp-progress:hover { height: 6px; }
-
-.amp-main {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(72px + var(--safe-bottom));
+  background: var(--bg-panel);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 14px 12px;
+  justify-content: space-between;
+  padding: 0 1.5rem;
+  border-top: 1px solid var(--border-soft);
+  z-index: 9999;
+  box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.3);
 }
-.amp-info {
+
+/* Lado Esquerdo: Capa e Info */
+.mini-left {
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  padding: 0;
-  border-radius: 8px;
 }
-.amp-info:hover .amp-title { color: #fff; }
-.amp-info:focus-visible { outline: 2px solid #1ed760; outline-offset: 4px; }
-.amp-cover {
-  width: 44px;
-  height: 44px;
+
+.mini-cover {
+  width: 48px;
+  height: 48px;
   border-radius: 6px;
-  background: #2a2a2c;
-  color: #8a8a8f;
+  background: #333;
+  background-size: cover;
+  background-position: center;
+  margin-right: 12px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+}
+
+.mini-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
   overflow: hidden;
+}
+
+.mini-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9rem;
+  color: #fff;
+  line-height: 1.2;
+}
+
+.mini-artist {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+/* Lado Central: Controles + Anel */
+.mini-center {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
-  flex: 0 0 auto;
+  flex-shrink: 0;
 }
-.amp-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.amp-meta {
-  flex: 1 1 auto;
-  width: 0;
-  min-width: 0;
+
+.mini-controls {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: 1rem;
+  align-items: center;
 }
-.amp-title {
-  font-size: 14px;
-  font-weight: 600;
+
+.mini-controls button {
+  background: none;
+  border: none;
   color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.amp-sub {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  color: #a7a7a7;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.amp-badge {
-  border: 1px solid #d8b45a;
-  background: transparent;
-  color: #d8b45a;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  border-radius: 999px;
-  padding: 2px 8px;
-  cursor: default;
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.amp-badge.is-full { background: #d8b45a; color: #17130a; }
-.amp-badge[hidden] { display: none; }
-.amp-time {
-  font-size: 12px;
-  color: #a7a7a7;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
-.amp-vol {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-.amp-vol__range {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 90px;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(to right, #fff var(--amp-vol, 80%), rgba(255, 255, 255, 0.25) var(--amp-vol, 80%));
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: transform 0.2s, opacity 0.2s;
 }
-.amp-vol__range:hover {
-  background: linear-gradient(to right, #1ed760 var(--amp-vol, 80%), rgba(255, 255, 255, 0.25) var(--amp-vol, 80%));
-}
-.amp-vol__range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: transparent;
-  border: 0;
-}
-.amp-vol__range:hover::-webkit-slider-thumb { background: #1ed760; }
-.amp-vol__range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: transparent;
-  border: 0;
-}
-.amp-vol__range:hover::-moz-range-thumb { background: #1ed760; }
-.amp-vol__range:disabled { opacity: 0.4; }
 
-.amp-queue {
+.mini-controls button:hover {
+  transform: scale(1.1);
+  opacity: 0.8;
+}
+
+/* Anel de Progresso do Mini-Player */
+.mini-progress-ring-container {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0.5rem;
+}
+
+.mini-progress-ring {
   position: absolute;
-  bottom: calc(100% + 10px);
-  right: 0;
-  width: min(340px, calc(100vw - 32px));
-  max-height: 320px;
-  overflow: auto;
-  background: rgba(20, 20, 22, 0.96);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  padding: 10px;
+  top: 0;
+  left: 0;
+  transform: rotate(-90deg);
+  pointer-events: none;
 }
-.amp-queue__head {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #a7a7a7;
-  padding: 4px 8px 8px;
+
+.mini-progress-ring-circle {
+  stroke-dasharray: 138.23; /* 2 * PI * 22 */
+  stroke-dashoffset: 138.23;
+  transition: stroke-dashoffset 0.2s linear;
+  stroke-linecap: round;
 }
-.amp-queue__row {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  width: 100%;
+
+#miniPlayBtn {
+  position: relative;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  text-align: left;
-  color: inherit;
+  justify-content: center;
+  background: var(--bg-panel);
+  border-radius: 50%;
+  color: var(--gold);
+  transition: transform 0.2s;
+  padding: 0;
 }
-.amp-queue__row:hover { background: rgba(255, 255, 255, 0.08); }
-.amp-queue__row.is-current { background: rgba(30, 215, 96, 0.12); }
-.amp-queue__row.is-current .amp-queue__num { color: #1ed760; }
-.amp-queue__num {
-  width: 24px;
-  flex: 0 0 auto;
-  font-size: 12px;
-  color: #a7a7a7;
-  font-variant-numeric: tabular-nums;
-}
-.amp-queue__title {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-size: 13px;
-  color: #f0f0f2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.amp-queue__sub {
-  font-size: 11px;
-  color: #a7a7a7;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.amp-btn--icon { font-size: 15px; }
-.amp-queue__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  overflow-y: auto;
-  margin-top: 0.5rem;
-}
-.amp-queue__list:empty { display: none; }
 
-@media (max-width: 640px) {
-  .amp-root { width: calc(100vw - 16px); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
-  .amp-main { gap: 6px; padding: 12px 10px 10px; }
-  .amp-time, .amp-vol__range, .amp-btn--opt { display: none; }
-  .amp-cover { width: 40px; height: 40px; }
-  .amp-queue { width: calc(100vw - 24px); right: 50%; transform: translateX(50%); }
-  .amp-btn { width: 30px; }
+#miniPlayBtn:hover {
+  transform: scale(1.1);
 }
-@media (prefers-reduced-motion: reduce) {
-  .amp-btn, .amp-progress__thumb { transition: none; }
+
+/* Lado Direito: Ações Extra */
+.mini-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.8rem;
+  flex: 1;
+}
+
+.mini-action {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem;
+  border-radius: 50%;
+  transition: color 0.2s, background 0.2s;
+}
+
+.mini-action:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mini-action.active {
+  color: var(--green);
+}
+
+/* Responsividade do Mini-Player */
+@media (max-width: 600px) {
+  .mini-right {
+    gap: 0.4rem;
+  }
+  .mini-action {
+    padding: 0.2rem;
+  }
+  .mini-center {
+    margin: 0 0.5rem;
+  }
+  .mini-controls {
+    gap: 0.5rem;
+  }
+  .mini-player {
+    padding: 0 1rem;
+  }
+  #miniShareBtn {
+    display: none;
+  }
 }
 
 /* ─── 12. ESTADO DE BUFFERING ─── */
@@ -1111,6 +998,7 @@ body.player-page [role="slider"]:focus-visible {
   color: #fff;
 }
 
+/* Ícones do Menu */
 .track-options-menu button svg {
   color: var(--text-dim);
   transition: color 0.2s;
@@ -1120,6 +1008,7 @@ body.player-page [role="slider"]:focus-visible {
   color: #fff;
 }
 
+/* Ações na lista de músicas */
 .music-item-actions {
   display: flex;
   align-items: center;
@@ -1130,6 +1019,7 @@ body.player-page [role="slider"]:focus-visible {
   margin-left: 0.5rem;
 }
 
+/* Botões de ação (Coração, 3 pontinhos) */
 .action-icon {
   background: none;
   border: none;
@@ -1142,11 +1032,11 @@ body.player-page [role="slider"]:focus-visible {
   justify-content: center;
   border-radius: 50%;
   transition: color 0.15s, background 0.15s, transform 0.15s;
-  opacity: 0.6;
+  opacity: 0.6; /* Deixa o botão mais sutil, estilo Spotify */
 }
 
 .music-item:hover .action-icon {
-  opacity: 1;
+  opacity: 1; /* Aparece mais no hover da linha */
 }
 
 .action-icon:hover {
@@ -1226,6 +1116,7 @@ body.player-page [role="slider"]:focus-visible {
   overflow-y: auto;
 }
 
+/* Ajustes no formulário do Modal */
 .playlist-modal .form-group {
   margin-bottom: 0;
 }
@@ -1299,14 +1190,30 @@ body.player-page [role="slider"]:focus-visible {
 
 /* ─── 16. RESPONSIVIDADE ─── */
 @media (max-width: 380px) {
-  .mobile-tabs { gap: 1rem; }
-  .play-btn-large { width: 60px; height: 60px; }
-  .track-title-large { font-size: 1.35rem; }
-  .albums-list { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-  .album-tracklist-cover { width: 80px; height: 80px; }
-  .controls-main { padding: 0 1rem; }
+  .mobile-tabs {
+    gap: 1rem;
+  }
+  .play-btn-large {
+    width: 60px;
+    height: 60px;
+  }
+  .track-title-large {
+    font-size: 1.35rem;
+  }
+  .albums-list {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+  .album-tracklist-cover {
+    width: 80px;
+    height: 80px;
+  }
+  .controls-main {
+    padding: 0 1rem;
+  }
   .progress-container,
-  .player-track-info-center { padding: 0 1rem; }
+  .player-track-info-center {
+    padding: 0 1rem;
+  }
 }
 
 @media (min-width: 768px) {
@@ -1314,10 +1221,21 @@ body.player-page [role="slider"]:focus-visible {
     max-width: min(480px, 62dvh);
     max-height: 62dvh;
   }
-  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .mini-player {
+    height: calc(72px + var(--safe-bottom));
+  }
+  .mini-cover {
+    width: 48px;
+    height: 48px;
+  }
+  .albums-list {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
 }
 
 @media (min-width: 1024px) {
+  /* Aba Rádio espelha a estrutura da aba Player: capa à esquerda,
+     info/progresso/controles à direita. */
   #tab-player,
   #tab-radio {
     flex-direction: row;
@@ -1325,23 +1243,59 @@ body.player-page [role="slider"]:focus-visible {
     gap: 3rem;
     padding: 2rem 4rem;
   }
-  .player-col--cover { flex: 1; padding: 0; margin-bottom: 0; }
-  .player-col--controls { flex: 1; max-width: 500px; padding: 0; }
-  .player-cover-wrap { max-width: 560px; max-height: 62dvh; }
+  .player-col--cover {
+    flex: 1;
+    padding: 0;
+    margin-bottom: 0;
+  }
+  .player-col--controls {
+    flex: 1;
+    max-width: 500px;
+    padding: 0;
+  }
+  .player-cover-wrap {
+    max-width: 560px;
+    max-height: 62dvh;
+  }
+  /* O selo da rádio fica solto no topo, sem participar do fluxo em linha. */
   .radio-tab-header {
     position: absolute;
-    top: 1.1rem; left: 0; right: 0;
+    top: 1.1rem;
+    left: 0;
+    right: 0;
     margin-bottom: 0;
     justify-content: center;
   }
 }
 
+/* Capa em telas com pouca altura */
 @media (max-height: 700px) and (max-width: 767px) {
-  .player-col--cover { flex: 1 1 auto; min-height: 0; margin-bottom: 0.25rem; }
-  .player-cover-wrap { max-width: min(100%, 54dvh); max-height: 54dvh; }
-  .player-col--controls { padding-top: 0.25rem; }
-  .player-track-info-center { margin-bottom: 0.25rem; }
-  .progress-container { margin-bottom: 0.25rem; }
+  /* CV-02 (04/12/2026 — "capa grande também com a barra de endereço"):
+     a capa deve ocupar ~95% da largura igual nas telas altas. Para isso
+     o teto sobe para 54dvh E recuperamos espaço vertical dos espaçamentos
+     ao redor dos controles — a capa cresce sem sobrepor nada. */
+  .player-col--cover {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 0.25rem; /* era 0.5rem — doa espaço p/ a capa */
+  }
+
+  .player-cover-wrap {
+    max-width: min(100%, 54dvh);
+    max-height: 54dvh;
+  }
+
+  .player-col--controls {
+    padding-top: 0.25rem; /* era 0.5rem */
+  }
+
+  .player-track-info-center {
+    margin-bottom: 0.25rem; /* era 0.5rem */
+  }
+
+  .progress-container {
+    margin-bottom: 0.25rem; /* era 0.5rem */
+  }
 }
 
 /* ─── 17. PREFERÊNCIA DE MOVIMENTO REDUZIDO ─── */
@@ -1361,40 +1315,71 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 /* --- Correções de Layout v33.4 --- */
+
+/* A linha inteira precisa ser um container flexível */
 .music-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: space-between; /* Empurra o play-area pra esquerda e as ações pra direita */
   padding: 8px 12px;
   border-radius: 6px;
   transition: background-color 0.2s;
   position: relative;
 }
-.music-item:hover { background-color: rgba(255, 255, 255, 0.1); }
+
+.music-item:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* O novo botão que envolve a capa, o número e o texto */
 .music-item-play-area {
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 1; /* Ocupa todo o espaço esquerdo disponível */
   background: none;
   border: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
   padding: 0;
-  gap: 12px;
+  gap: 12px; /* Espaço entre a capa e o texto */
 }
+
+/* Área dos botões da direita (Curtir, Duração, Opções) */
 .music-item-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 16px; /* Espaço entre os botões da direita */
   margin-left: 16px;
-  flex-shrink: 0;
+  flex-shrink: 0; /* Impede que os botões sejam esmagados */
 }
-.music-item-info { display: flex; flex-direction: column; justify-content: center; }
-.music-item-title { font-weight: 500; font-size: 1rem; color: #fff; }
-.music-item-artist { font-size: 0.85rem; color: #b3b3b3; }
-.music-item-play-area:focus { outline: none; }
-.music-item-play-area:focus-visible { outline: 2px solid var(--green); border-radius: 6px; }
+
+/* Ajuste fino do texto para não sobrepor o fundo */
+.music-item-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.music-item-title {
+  font-weight: 500;
+  font-size: 1rem;
+  color: #fff;
+}
+
+.music-item-artist {
+  font-size: 0.85rem;
+  color: #b3b3b3;
+}
+
+/* Remove o fundo branco padrão do botão de play-area no focus (acessibilidade) */
+.music-item-play-area:focus {
+  outline: none;
+}
+.music-item-play-area:focus-visible {
+  outline: 2px solid var(--green);
+  border-radius: 6px;
+}
 
 /* ─── 14. ABA RÁDIO ─── */
 .radio-tab-header {
@@ -1405,11 +1390,6 @@ body.player-page [role="slider"]:focus-visible {
   padding: 0.35rem 0 0.15rem;
   margin-bottom: 0.35rem;
   align-self: center;
-  background: rgba(11, 10, 12, 0.55);
-  border: 1px solid rgba(212, 175, 55, 0.28);
-  border-radius: 999px;
-  padding: 0.32rem 0.9rem;
-  backdrop-filter: blur(4px);
 }
 .radio-tab-label {
   font-size: 0.68rem;
@@ -1427,12 +1407,21 @@ body.player-page [role="slider"]:focus-visible {
   animation: radioLivePulse 1.8s ease-out infinite;
   flex-shrink: 0;
 }
+.radio-tab-header {
+  background: rgba(11, 10, 12, 0.55);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 999px;
+  padding: 0.32rem 0.9rem;
+  backdrop-filter: blur(4px);
+}
 @keyframes radioLivePulse {
   0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
   70% { box-shadow: 0 0 0 9px rgba(229, 72, 77, 0); }
   100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
 }
-@media (prefers-reduced-motion: reduce) { .radio-live-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .radio-live-dot { animation: none; }
+}
 .radio-cover-wrap .album-cover {
   border: 2px solid rgba(212, 175, 55, 0.4);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6), 0 0 0 6px rgba(212, 175, 55, 0.06);
@@ -1498,7 +1487,50 @@ body.player-page [role="slider"]:focus-visible {
   text-underline-offset: 3px;
 }
 
-/* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ─── */
+/* ─── 15. MINI-PLAYER RETRÁTIL ─── */
+.mini-player {
+  transition: transform 0.28s ease;
+  will-change: transform;
+}
+/* Alça na borda superior: clicável com a barra aberta e, quando
+   recolhida, é o único trecho que permanece visível. */
+.mini-collapse-btn {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 14px;
+  border: 1px solid var(--border-soft);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 0 2px;
+  transition: background 0.15s, color 0.15s;
+  z-index: 2;
+}
+.mini-collapse-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.mini-collapse-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mini-collapse-btn svg { transition: transform 0.28s ease; }
+.mini-player.is-collapsed {
+  transform: translateY(calc(100% - 14px));
+}
+.mini-player.is-collapsed .mini-collapse-btn {
+  background: rgba(255, 255, 255, 0.1);
+}
+.mini-player.is-collapsed .mini-collapse-btn svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .mini-player, .mini-collapse-btn svg { transition: none; }
+}
+
+/* ─── 16. MODAIS DE CHECKOUT NO PLAYER (Alugar / Assinar) ───
+   O index estiliza esses blocos via #rentModal (style.css); aqui
+   usamos os mesmos visuais com os ids locais do player. */
 #rentModalPlayer,
 #plansModalPlayer { z-index: 900; }
 
@@ -1546,7 +1578,11 @@ body.player-page [role="slider"]:focus-visible {
 }
 #rentModalPlayer .rent-option-label { font-size: 0.95rem; font-weight: 600; }
 #rentModalPlayer .rent-option-price { font-size: 1.15rem; font-weight: 900; color: var(--gold); }
-#rentModalPlayer .rent-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+#rentModalPlayer .rent-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
 #rentModalPlayer .rent-tab {
   flex: 1;
   padding: 0.6rem 1rem;
@@ -1566,7 +1602,11 @@ body.player-page [role="slider"]:focus-visible {
 }
 #rentModalPlayer .rent-tab:disabled { opacity: 0.4; cursor: not-allowed; }
 
-#plansModalPlayer .plans-grid { grid-template-columns: 1fr; gap: 1rem; margin-top: 0; }
+#plansModalPlayer .plans-grid {
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin-top: 0;
+}
 #plansModalPlayer .plan-card { padding: 1.4rem 1.3rem; }
 #plansModalPlayer .plan-price { font-size: 1.9rem; margin: 0.5rem 0 0.2rem; }
 #plansModalPlayer .plan-features { margin-bottom: 1.1rem; }
@@ -1582,336 +1622,4 @@ body.player-page [role="slider"]:focus-visible {
   text-transform: uppercase;
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
-}
-
-/* ─── Painel lateral de letras (legado; não usado pelo player v34) ─── */
-.lyrics-panel {
-  position: fixed;
-  top: 0; right: 0;
-  width: min(420px, 90vw);
-  height: 100vh;
-  background: rgba(10,10,10,0.92);
-  backdrop-filter: blur(8px);
-  border-left: 1px solid rgba(255,255,255,0.08);
-  transform: translateX(100%);
-  transition: transform .25s ease;
-  z-index: 9000;
-  display: flex;
-  flex-direction: column;
-}
-.lyrics-panel.open { transform: translateX(0); }
-.lyrics-header {
-  padding: 1rem 1.25rem;
-  display: flex; justify-content: space-between; align-items: center;
-  border-bottom: 1px solid rgba(255,255,255,0.08);
-  font-weight: 600;
-}
-.lyrics-close {
-  background: none; border: none; color: inherit; font-size: 1.2rem; cursor: pointer;
-}
-.lyrics-list {
-  flex: 1; overflow-y: auto; padding: 1.5rem 1.25rem;
-  scroll-behavior: smooth;
-}
-.lyrics-line {
-  margin: 0 0 0.9rem; line-height: 1.5;
-  color: rgba(255,255,255,0.55);
-  transition: color .2s ease, transform .2s ease;
-  font-size: 0.95rem;
-}
-.lyrics-line.active {
-  color: #fff;
-  transform: scale(1.02);
-  font-weight: 600;
-}
-.lyrics-empty { color: rgba(255,255,255,0.4); text-align: center; padding: 2rem; }
-
-/* ═══════════════════════════════════════════════════════════
-   LYR-01 — Linhas da letra sincronizada (v34)
-   ═══════════════════════════════════════════════════════════ */
-.lyric-line {
-  display: block;
-  width: 100%;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.55);
-  font: inherit;
-  font-size: 1rem;
-  line-height: 1.5;
-  padding: 0.4rem 0.5rem;
-  margin: 0 0 0.25rem;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: color 0.2s ease, background 0.2s ease, transform 0.2s ease;
-}
-.lyric-line:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.05);
-}
-.lyric-line.active {
-  color: #fff;
-  font-weight: 700;
-  transform: scale(1.02);
-  background: rgba(212, 175, 55, 0.12);
-  border-left: 3px solid var(--gold);
-}
-.lyric-line:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-
-/* ═══════════════════════════════════════════════════════════
-   LYR-01 — Aba Letra com cabeçalho fixo
-   ═══════════════════════════════════════════════════════════ */
-#tab-lyrics {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
-.lyrics-header-song {
-  flex-shrink: 0;
-  text-align: center;
-  padding: 0.75rem 1.5rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.35);
-  z-index: 2;
-}
-.lyrics-song-title {
-  font-size: 1.15rem;
-  font-weight: 800;
-  color: #fff;
-  line-height: 1.3;
-  margin-bottom: 0.2rem;
-}
-.lyrics-song-artist {
-  font-size: 0.8rem;
-  color: var(--text-dim);
-}
-
-/* ═══════════════════════════════════════════════════════════
-   ALB-01 — Aba Álbuns com cabeçalho de contagem dinâmica
-   ═══════════════════════════════════════════════════════════ */
-#tab-albums {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
-.albums-header {
-  flex-shrink: 0;
-  padding: 0.9rem 1.5rem;
-  border-bottom: 1px solid rgba(255,255,255,0.08);
-  background: rgba(0,0,0,0.35);
-  font-size: 0.95rem;
-  color: var(--text-dim, #a7a7a7);
-  letter-spacing: 0.01em;
-  z-index: 2;
-}
-.albums-header strong {
-  color: #fff;
-  font-weight: 700;
-}
-.albums-header .albums-count {
-  color: var(--gold, #d4af37);
-  font-weight: 700;
-}
-.albums-header .albums-sep {
-  color: rgba(255,255,255,0.35);
-  margin: 0 0.35rem;
-}
-.albums-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 1rem 1.5rem 2rem;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1rem;
-  scrollbar-width: none;
-}
-.albums-list::-webkit-scrollbar { display: none; }
-@media (min-width: 768px) {
-  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-}
-
-/* ═══════════════════════════════════════════════════════════
-   FIX — Resolve conflito de cascade com as seções 7 e 9
-   (height:100% do .lyrics-scroll e padding/overflow das abas)
-   ═══════════════════════════════════════════════════════════ */
-#tab-lyrics .lyrics-scroll,
-#tab-albums .albums-list {
-  height: auto !important;
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-}
-#tab-lyrics,
-#tab-albums {
-  padding: 0 !important;
-  overflow: hidden !important;
-}
-
-/* ─── Grid de álbuns: capas quadradas e cards uniformes ─── */
-.albums-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1rem;
-  align-items: start;   /* não estica os cards para preencher a linha */
-}
-.album-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
-}
-.album-card img {
-  width: 100%;
-  aspect-ratio: 1 / 1;          /* garante capa quadrada */
-  height: auto;
-  object-fit: cover;            /* recorta sem distorcer */
-  border-radius: 8px;
-  background: var(--bg-input);
-  display: block;
-}
-.album-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-.album-info .album-title {
-  font-weight: 700;
-  font-size: 0.9rem;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.album-info .album-sub {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-}
-
-/* Em telas largas, como já estava */
-@media (min-width: 768px) {
-  .albums-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-}
-
-/* ═══════════════════════════════════════════════════════════
-   FIX-2 — Card de álbum: fluxo normal, capa quadrada ocupa
-   espaço, título + contagem abaixo. Colar no FINAL do player.css.
-   ═══════════════════════════════════════════════════════════ */
-
-/* 1) Grid: linhas alinhadas no topo, sem esticar cards */
-#tab-albums .albums-list {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
-  gap: 1rem !important;
-  align-items: start !important;
-  align-content: start !important;
-}
-@media (min-width: 768px) {
-  #tab-albums .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)) !important;
-  }
-}
-
-/* 2) Card: NADA de absolute/height fixo — fluxo vertical normal */
-#tab-albums .album-card {
-  position: relative !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 0.5rem !important;
-
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  overflow: visible !important;
-  transform: none !important;
-  aspect-ratio: auto !important;   /* garante que o card NÃO tem ratio */
-  contain: none !important;        /* nenhum contain herdado */
-}
-#tab-albums .album-card:hover { transform: scale(1.02) !important; }
-
-/* 3) Imagem: quadrada, em fluxo (static), ocupa o próprio espaço */
-#tab-albums .album-card > img {
-  position: static !important;
-  float: none !important;
-
-  display: block !important;
-  width: 100% !important;
-  height: auto !important;
-  aspect-ratio: 1 / 1 !important;
-  object-fit: cover !important;
-
-  margin: 0 !important;
-  border-radius: 8px;
-  background: var(--bg-input, #282828);
-  flex: 0 0 auto !important;
-}
-
-/* 4) Texto: abaixo da capa, sem sobrepor */
-#tab-albums .album-card .album-info {
-  position: static !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 0.15rem !important;
-  width: 100% !important;
-  height: auto !important;
-  min-height: 0 !important;
-  overflow: visible !important;
-  margin: 0 !important;
-  padding: 0 !important;
-}
-#tab-albums .album-card .album-title {
-  font-weight: 700;
-  font-size: 0.9rem;
-  line-height: 1.25;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#tab-albums .album-card .album-sub {
-  font-size: 0.75rem;
-  color: var(--text-dim, #a7a7a7);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* FIX-3 — Espaçamento uniforme entre os cards de álbuns
-   Mantém o espaçamento vertical existente e iguala o horizontal.
-   Não altera a largura mínima das colunas nem o tamanho das capas.
-   (O "height: 2000px" que estava aqui foi REMOVIDO — altura fixa na
-   .albums-list é justamente o que alimenta o bug do FIX-4 abaixo.)
-*/
-#tab-albums .albums-list {
-  column-gap: 1.25rem !important;
-  row-gap: 1.25rem !important;
-  gap: 1.25rem !important;
-}
-
-/* ═══════════════════════════════════════════════════════════
-   FIX-4 — Grade de álbuns: linhas com a altura real dos cards
-   (corrige "álbuns trepados um em cima do outro")
-   ═══════════════════════════════════════════════════════════
-   CAUSA: .albums-list é um item flex com ALTURA DEFINIDA
-   (flex: 1 1 auto + min-height: 0 dentro de #tab-albums, que é
-   display:flex). Com altura definida no contêiner, o Chrome
-   comprime as linhas "auto" da grade para caber nessa altura
-   (ex.: 6 linhas de ~108px), mas cada card .album-card mede ~251px
-   (capa quadrada + título + contagem). As capas transbordam a
-   própria linha e pintam por cima da linha de baixo — resultado:
-   capas empilhadas e títulos encobertos, exceto na última linha.
-   Reproduzido e verificado no Chrome 158 em 15/12/2026:
-   linhas 107.7px/overlap 77px → 251px/overlap 0 com este ajuste.
-   CORREÇÃO: dimensiona cada linha pelo conteúdo dos cards.
-*/
-#tab-albums .albums-list {
-  grid-auto-rows: max-content !important;
 }
