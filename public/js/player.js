@@ -187,8 +187,13 @@ const els = {
   miniPlayBtn: document.getElementById('miniPlayBtn'),
   miniNextBtn: document.getElementById('miniNextBtn'),
   miniPrevBtn: document.getElementById('miniPrevBtn'),
-  miniOpenBtn: document.getElementById('miniOpenBtn'),
-  playlistsContainer: document.getElementById('playlistsContainer')
+  miniTime: document.getElementById('miniTime'),
+  miniVolumeBar: document.getElementById('miniVolumeBar'),
+  miniVolumeFill: document.getElementById('miniVolumeFill'),
+  miniMuteBtn: document.getElementById('miniMuteBtn'),
+  miniCloseBtn: document.getElementById('miniCloseBtn'),
+  miniMenuBtn: document.getElementById('miniMenuBtn'),
+  miniPreviewBadge: document.getElementById('miniPreviewBadge'),
 };
 
 // ─── STATE ───
@@ -353,11 +358,13 @@ function setCatalogLoading(loading) {
 
 // ─── Sincronização de Curtida (Agora apenas no miniplayer) ───
 function syncLikeUI(trackId, isLiked) {
-  const miniLikeBtn = document.getElementById('miniLikeBtn');
-  if (miniLikeBtn && currentTrackId === String(trackId)) {
-    miniLikeBtn.classList.toggle('active', isLiked);
-    miniLikeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
-  }
+  document.querySelectorAll(`.music-item[data-track-id="${String(trackId)}"] .action-icon.like`)
+    .forEach((btn) => {
+      btn.classList.toggle('liked', isLiked);
+      btn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+      const svgPath = btn.querySelector('svg path');
+      if (svgPath) svgPath.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+    });
 }
 
 // ─── Limpeza completa da UI ───
@@ -705,43 +712,68 @@ function renderPlayerTrackList(context, currentId) {
   if (!els.musicList) return;
   els.musicList.replaceChildren();
   if (els.albumHeaderCount) els.albumHeaderCount.textContent = `${context.tracks.length} faixas`;
+
   context.tracks.forEach((track, index) => {
-    const item = document.createElement('div'); item.className = 'music-item';
+    const item = document.createElement('div');
+    item.className = 'music-item';
     item.setAttribute('data-track-id', track.id);
     if (String(track.id) === String(currentId)) item.classList.add('playing');
-    
-    const nc = document.createElement('div'); nc.className = 'music-item-number';
-    nc.style.cssText = 'display:flex;align-items:center;gap:12px;width:auto;min-width:60px;';
-    const num = document.createElement('span'); num.className = 'num-text'; num.textContent = index + 1; num.style.cssText = 'width:20px;text-align:center;';
-    const ph = document.createElement('span'); ph.className = 'play-hover'; ph.textContent = '▶'; ph.style.cssText = 'width:20px;text-align:center;';
-    const img = document.createElement('img');
-    img.src = normalizeCoverUrl(track.coverUrl); img.alt = '';
-    img.style.cssText = 'width:40px;height:40px;border-radius:4px;object-fit:cover;flex-shrink:0;';
-    img.onerror = () => { img.onerror = null; img.src = DEFAULT_COVER; };
-    nc.append(num, ph, img);
-    
-    const info = document.createElement('div'); info.className = 'music-item-info';
-    const t = document.createElement('div'); t.className = 'music-item-title'; t.textContent = track.title || 'Faixa sem título';
-    const a = document.createElement('div'); a.className = 'music-item-artist';
-    a.appendChild(document.createTextNode(track.artist || 'Joseph Matthos'));
-    if (track.isrc) { const s = document.createElement('span'); s.className = 'music-item-isrc'; s.textContent = `ISRC: ${track.isrc}`; a.appendChild(s); }
+
+    const num = document.createElement('span');
+    num.className = 'music-item-number';
+    num.textContent = index + 1;
+
+    const cover = document.createElement('div');
+    cover.className = 'music-item-cover';
+    cover.style.backgroundImage = `url('${normalizeCoverUrl(track.coverUrl)}')`;
+
+    const info = document.createElement('button');
+    info.type = 'button';
+    info.className = 'music-item-info';
+    info.style.cssText = 'background:none;border:none;text-align:left;cursor:pointer;color:inherit;padding:0;';
+    const t = document.createElement('span');
+    t.className = 'music-item-title';
+    t.textContent = track.title || 'Faixa sem título';
+    const a = document.createElement('span');
+    a.className = 'music-item-artist';
+    a.textContent = track.artist || 'Joseph Matthos';
     info.append(t, a);
-    
-    const act = document.createElement('div'); act.className = 'music-item-actions';
-    
-    // Botão Curtir (Coração) REMOVIDO daqui
-    
-    const d = document.createElement('span'); d.className = 'music-item-duration';
-    d.textContent = formatDuration(track.durationSeconds, track.locked); act.appendChild(d);
-    
-    const mb = document.createElement('button'); mb.className = 'action-icon';
-    mb.setAttribute('aria-label', 'Mais opções');
-    mb.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`;
-    mb.addEventListener('click', (e) => { e.stopPropagation(); openOptionsMenu(track, mb); });
-    act.appendChild(mb);
-    
-    // ESTRUTURA ORIGINAL MANTIDA PARA O CSS
-    item.append(nc, info, act);
+    info.addEventListener('click', () => window.tocarMusicaDaLista(String(track.id), 'user'));
+
+    const dur = document.createElement('span');
+    dur.className = 'music-item-duration';
+    dur.textContent = formatDuration(track.durationSeconds, track.locked);
+
+    const act = document.createElement('div');
+    act.className = 'music-item-actions';
+
+    const likeBtn = document.createElement('button');
+    likeBtn.type = 'button';
+    likeBtn.className = 'action-icon like';
+    likeBtn.setAttribute('aria-label', 'Curtir');
+    const liked = getLikeState(`jm_like_${track.id}`);
+    likeBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    if (liked) likeBtn.classList.add('liked');
+    likeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="${liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+    likeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = `jm_like_${track.id}`;
+      const next = !getLikeState(key);
+      setLikeState(key, next);
+      syncLikeUI(track.id, next);
+      showToast(next ? 'Adicionado aos curtidos' : 'Removido dos curtidos');
+    });
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'action-icon';
+    moreBtn.setAttribute('aria-label', 'Mais opções');
+    moreBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`;
+    moreBtn.addEventListener('click', (e) => { e.stopPropagation(); openOptionsMenu(track, moreBtn); });
+
+    act.append(likeBtn, moreBtn);
+
+    item.append(num, cover, info, dur, act);
     item.addEventListener('click', () => window.tocarMusicaDaLista(String(track.id), 'user'));
     els.musicList.appendChild(item);
   });
@@ -958,7 +990,14 @@ function updatePlayerUI(meta) {
       ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
       : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
   }
-  updateMediaSessionMetadata(meta);
+  
+    const mt = document.getElementById('miniTime');
+  if (mt && currentAudio) {
+    mt.textContent = `${formatTime(currentAudio.currentTime || 0)} / ${formatTime(currentAudio.duration || 0)}`;
+  }
+  const lh = document.getElementById('lyricsHeadingTrack');
+  if (lh) lh.textContent = meta.title ? ` · ${meta.title}` : '';
+  updateLyricsHeaderActions(meta);
 }
 function resetProgressUI() {
   if (els.progressFill) els.progressFill.style.width = '0%';
@@ -1012,6 +1051,8 @@ function updateProgressUI() {
     els.progressBar.setAttribute('aria-valuenow', d > 0 ? Math.round(percent * 100) : 0);
     els.progressBar.setAttribute('aria-valuetext', `${formatTime(s)} de ${formatTime(d)}`);
   }
+    const mt = document.getElementById('miniTime');
+  if (mt) mt.textContent = `${formatTime(s)} / ${formatTime(d)}`;
 }
 function attemptPlay(audioEl) {
   if (!audioEl || !audioEl.src) return Promise.resolve({ started: false, reason: 'no-src' });
@@ -2059,6 +2100,23 @@ async function subscribeFromPlayer(planId) {
   }
 }
 
+function updateLyricsHeaderActions(meta) {
+  const subBtn = document.getElementById('lyricsSubscribeBtn');
+  const rentBtn = document.getElementById('lyricsRentBtn');
+  if (!subBtn && !rentBtn) return;
+  // Ajuste com a checagem real de premium/aluguel do player, se já existir.
+  const isPremium = false;
+  const isRented = false;
+  if (subBtn) subBtn.style.display = isPremium ? 'none' : '';
+  if (rentBtn) rentBtn.style.display = (isPremium || isRented) ? 'none' : '';
+}
+
+window.abrirModalAluguel = () => {
+  const id = normalizeTrackId(currentTrackId);
+  if (!id) { showToast('Selecione uma faixa para alugar.'); return; }
+  openRentModalForTrack(id);
+};
+
 // Botão "Assinar" do header (player.html chama via onclick).
 window.abrirModalAssinatura = () => {
   try { openPlansModalPlayer(); }
@@ -2518,12 +2576,43 @@ async function bootPlayer() {
   els.miniPrevBtn?.setAttribute('aria-label', 'Faixa anterior');
   els.miniOpenBtn?.setAttribute('aria-label', 'Abrir player');
 
-  const shuffleBtn = document.getElementById('shuffleBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
   if (shuffleBtn) {
     shuffleBtn.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)';
     shuffleBtn.setAttribute('aria-label', shuffleEnabled ? 'Desativar aleatório' : 'Ativar aleatório');
     shuffleBtn.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
   }
+
+  // ─── Mini-player barra (fechar, menu, volume) ───
+  document.getElementById('miniCloseBtn')?.addEventListener('click', () => {
+    if (els.miniPlayer) els.miniPlayer.style.display = 'none';
+  });
+
+  document.getElementById('miniMenuBtn')?.addEventListener('click', (e) => {
+    if (!currentTrackMeta) return;
+    openOptionsMenu(currentTrackMeta, e.currentTarget);
+  });
+
+  const volBar = document.getElementById('miniVolumeBar');
+  const volFill = document.getElementById('miniVolumeFill');
+  if (volBar && volFill) {
+    const setVol = (clientX) => {
+      const r = volBar.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      volFill.style.width = `${pct * 100}%`;
+      volBar.setAttribute('aria-valuenow', Math.round(pct * 100));
+      if (currentAudio) currentAudio.volume = pct;
+    };
+    volBar.addEventListener('click', (e) => setVol(e.clientX));
+    volBar.addEventListener('keydown', (e) => {
+      if (!currentAudio) return;
+      if (e.key === 'ArrowRight') currentAudio.volume = Math.min(1, currentAudio.volume + 0.05);
+      if (e.key === 'ArrowLeft') currentAudio.volume = Math.max(0, currentAudio.volume - 0.05);
+      volFill.style.width = `${currentAudio.volume * 100}%`;
+      volBar.setAttribute('aria-valuenow', Math.round(currentAudio.volume * 100));
+    });
+  }
+
   const repeatBtn = document.getElementById('repeatBtn');
   if (repeatBtn) {
     repeatBtn.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)';
