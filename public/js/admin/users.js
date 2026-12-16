@@ -1,16 +1,22 @@
 /* ============================================================
-   admin/users.js — Lista e gestão de usuários (via API)
+   admin/users.js — v3.0 (UP-01: gestão de usuários eficiente)
    ------------------------------------------------------------
-   - Endpoint consolidado: /api/admin?action=users
-   - Fetch único + filtragem/paginação em memória
-   - Busca com debounce (250ms) por nome/email
-   - Paginação configurável (10 / 25 / 50 por página)
-   - Modal para alterar plano COM confirmação explícita
-   - Modal para EXCLUIR usuário COM confirmação explícita
-   - Proteção contra alteração acidental
-   - Refetch automático após alteração (fonte de verdade)
-   - Estados: carregando / vazio / erro
-   - Propaga 401 para o caller
+   v2.0: cache/concorrência/paginação/erros 401-403 corrigidos.
+   UP-01 (2026-11-28):
+   - Troca de plano em UM modal (select + prévia + salvar) —
+     sem a segunda confirmação; botão com estado "Salvando…".
+   - Atualização otimista: a linha muda na hora; a lista é
+     revalidada em silêncio depois (sem flash de loading).
+   - Exclusão = anonimização (LGPD) com confirmação digitada;
+     botão com estado "Anonimizando…".
+   - Banners de diagnóstico quando a view effective_plan não
+     responde (fallback do backend) ou quando não há dados de
+     plano — com a correção indicada no guia.
+   v3.1 (UP-02, 2026-11-28):
+   - Excluídos (anonimizados) OCULTOS por padrão — antes a linha
+     "Usuário Anonimizado" voltava na lista e parecia que a
+     exclusão não funcionava. Toggle no toolbar os exibe com
+     badge e sem ações.
    ============================================================ */
 
 import { apiFetch } from './api.js';
@@ -23,14 +29,21 @@ const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const DEFAULT_PAGE_SIZE = 10;
 
+const PLAN_LABELS = { free: 'Free', premium: 'Premium', anual: 'Anual' };
+
 const state = {
   all: [],
   loading: false,
   error: null,
   total: 0,
   fetchedAt: 0,
+  fetched: false,          // UP: controla se já buscou (mesmo se vazio)
+  inflight: null,          // UP: AbortController da requisição atual
+  plansSource: 'view',     // UP-01: view | fallback | none
+  plansError: null,        // UP-01: mensagem de diagnóstico da view
+  includeAnonymized: false, // UP-02: mostrar os excluídos (anonimizados)?
+  hiddenAnonymized: 0,      // UP-02: quantos estão ocultos agora
 
-  // UI
   page: 1,
   pageSize: DEFAULT_PAGE_SIZE,
   search: '',
@@ -48,33 +61,91 @@ export async function renderUsersTable({ force = false, resetPage = false } = {}
   if (resetPage) state.page = 1;
 
   const stale = Date.now() - state.fetchedAt > CACHE_TTL_MS;
-  if (force || !state.all.length || stale) {
+
+  if (force || !state.fetched || stale) {
     await fetchUsers();
   }
+
   paint();
 }
 
-// ─────────────────────────────────────────────────────────────
-// Fetch
-// ─────────────────────────────────────────────────────────────
-async function fetchUsers() {
-  state.loading = true;
-  state.error = null;
-  paint();
-
+// Revalidação silênciosa: busca sem o flash de loading (UP-01)
+async function silentRefresh() {
   try {
-    const result = await apiFetch('users', { method: 'GET' });
+    const result = await apiFetch('users', {
+      method: 'GET',
+      query: state.includeAnonymized ? { includeAnonymized: '1' } : null
+    });
     state.all = Array.isArray(result?.users) ? result.users : [];
     state.total = Number(result?.total) || state.all.length;
+    state.hiddenAnonymized = Number(result?.hiddenAnonymized) || 0;
+    state.plansSource = result?.plansSource || 'view';
+    state.plansError = result?.plansError || null;
     state.fetchedAt = Date.now();
+    state.fetched = true;
+    paint();
+  } catch { /* silêncio: a lista local já reflete a ação */ }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Fetch com controle de concorrência
+// ─────────────────────────────────────────────────────────────
+async function fetchUsers() {
+  if (state.inflight) {
+    try { state.inflight.abort(); } catch {}
+    state.inflight = null;
+  }
+
+  const ctrl = new AbortController();
+  state.inflight = ctrl;
+
+  const hadData = state.all.length > 0;
+  state.loading = true;
+  state.error = null;
+  if (!hadData) paint();
+
+  try {
+    const result = await apiFetch('users', {
+      method: 'GET',
+      signal: ctrl.signal,
+      query: state.includeAnonymized ? { includeAnonymized: '1' } : null
+    });
+
+    if (ctrl.signal.aborted) return;
+
+    state.all = Array.isArray(result?.users) ? result.users : [];
+    state.total = Number(result?.total) || state.all.length;
+    state.hiddenAnonymized = Number(result?.hiddenAnonymized) || 0;
+    state.plansSource = result?.plansSource || 'view';
+    state.plansError = result?.plansError || null;
+    state.fetchedAt = Date.now();
+    state.fetched = true;
   } catch (err) {
-    if (err && (err.status === 401 || err.status === 403)) {
-      throw err;
+    if (err?.name === 'AbortError') return;
+    if (ctrl.signal.aborted) return;
+
+    if (err && err.status === 401) {
+      // PATCH-AUDITORIA (M4): o erro recriado perdia o .status e o handler
+      // global (bindRefreshButtons) nunca detectava 401 para voltar ao
+      // login — o painel ficava "zumbi" com a sessão expirada.
+      const e = new Error('Sessão expirada. Faça login novamente.');
+      e.status = 401;
+      throw e;
     }
+    if (err && err.status === 403) {
+      const e = new Error('Sem permissão para acessar esta área.');
+      e.status = 403;
+      throw e;
+    }
+
     state.error = err?.message || 'Falha ao carregar usuários.';
-    state.all = [];
+    if (!hadData) state.all = [];
   } finally {
-    state.loading = false;
+    if (state.inflight === ctrl) {
+      state.loading = false;
+      state.inflight = null;
+      paint();
+    }
   }
 }
 
@@ -85,22 +156,25 @@ function paint() {
   const wrap = document.getElementById('usersTable');
   if (!wrap) return;
 
-  // Estado: carregando
-  if (state.loading) {
+  if (state.loading && !state.all.length) {
     wrap.innerHTML = '<p class="loading">Carregando usuários…</p>';
     updateCount(0, 0);
     return;
   }
 
-  // Estado: erro
-  if (state.error) {
+  if (state.error && !state.all.length) {
     wrap.innerHTML = `
       <div class="error-box">
         <p>${esc(state.error)}</p>
-        <button class="btn btn-outline btn-sm" id="usersRetry">Tentar novamente</button>
+        <button class="btn btn-outline btn-sm" id="usersRetry">
+          Tentar novamente
+        </button>
       </div>`;
-    const retry = document.getElementById('usersRetry');
-    if (retry) retry.addEventListener('click', () => renderUsersTable({ force: true }));
+
+    document.getElementById('usersRetry')?.addEventListener('click', () => {
+      renderUsersTable({ force: true });
+    });
+
     updateCount(0, 0);
     return;
   }
@@ -110,7 +184,11 @@ function paint() {
   const filter = state.filter;
 
   let filtered = state.all;
-  if (filter !== 'all') filtered = filtered.filter((u) => u.plan === filter);
+
+  if (filter !== 'all') {
+    filtered = filtered.filter((u) => u.plan === filter);
+  }
+
   if (search) {
     filtered = filtered.filter(
       (u) =>
@@ -119,7 +197,6 @@ function paint() {
     );
   }
 
-  // Paginação
   const totalFiltered = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / state.pageSize));
   const currentPage = Math.min(Math.max(1, state.page), totalPages);
@@ -128,19 +205,16 @@ function paint() {
   const pageItems = filtered.slice(startIdx, endIdx);
 
   state.page = currentPage;
-
   updateCount(totalFiltered, state.all.length);
 
-  // Estado: vazio
+  const banners = renderDiagnosticsHTML();
+
   if (!pageItems.length) {
     wrap.innerHTML = `
       <div class="users-toolbar">${renderToolbarHTML()}</div>
+      ${banners}
       <p style="color:var(--text-dim);padding:1.5rem 1rem;text-align:center;">
-        ${
-          state.all.length
-            ? 'Nenhum usuário corresponde ao filtro/busca.'
-            : 'Nenhum usuário cadastrado.'
-        }
+        ${state.all.length ? 'Nenhum usuário corresponde ao filtro/busca.' : 'Nenhum usuário cadastrado.'}
       </p>`;
     bindToolbar();
     return;
@@ -150,63 +224,57 @@ function paint() {
 
   wrap.innerHTML = `
     <div class="users-toolbar">${renderToolbarHTML()}</div>
-
-    ${
-      truncated
-        ? `<p class="hint" style="color:var(--warning,#f0a100);">
-             Mostrando ${state.all.length} de ${state.total} usuários.
-             Refine o filtro para ver mais.
-           </p>`
-        : ''
-    }
+    ${banners}
+    ${truncated ? `<p class="hint" style="color:var(--warning,#f0a100);">Mostrando ${state.all.length} de ${state.total} usuários. Refine o filtro.</p>` : ''}
 
     <table class="admin-table">
-      <thead><tr>
-        <th>Nome</th><th>E-mail</th><th>Plano</th><th>Cadastro</th><th>Ações</th>
-      </tr></thead>
+      <thead>
+        <tr>
+          <th>Nome</th>
+          <th>E-mail</th>
+          <th>Plano</th>
+          <th>Cadastro</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
       <tbody>
-        ${pageItems
-          .map(
-            (u) => `
-          <tr>
+        ${pageItems.map((u) => {
+          if (isAnonymizedUser(u)) {
+            return `
+          <tr data-user-row="${esc(u.id)}" data-anonymized="1">
+            <td>${esc(u.name || '—')}</td>
+            <td>${esc(u.email || '—')}</td>
+            <td><span class="badge-mini badge-anonymized">Anonimizado</span></td>
+            <td>${formatDate(u.createdAt)}</td>
+            <td><span style="color:var(--text-dim);font-size:0.85rem;">—</span></td>
+          </tr>`;
+          }
+          return `
+          <tr data-user-row="${esc(u.id)}">
             <td>${esc(u.name || '—')}</td>
             <td>${esc(u.email || '—')}</td>
             <td>${badgePlan(u.plan)}</td>
             <td>${formatDate(u.createdAt)}</td>
             <td>
               <div class="actions" style="display:flex;gap:0.5rem;align-items:center;">
-                <button class="btn btn-ghost btn-sm"
-                        data-action="plan"
-                        data-id="${esc(u.id)}">Alterar plano</button>
-                <button class="action-btn danger"
-                        data-action="delete"
-                        data-id="${esc(u.id)}"
-                        data-name="${esc(u.name || u.email)}"
-                        title="Excluir usuário"
-                        aria-label="Excluir usuário">
-                  Excluir
-                </button>
+                <button class="btn btn-ghost btn-sm" data-action="plan" data-id="${esc(u.id)}">Alterar plano</button>
+                <button class="action-btn danger" data-action="delete" data-id="${esc(u.id)}" data-name="${esc(u.name || u.email || '')}">Excluir</button>
               </div>
             </td>
-          </tr>`
-          )
-          .join('')}
+          </tr>`;
+        }).join('')}
       </tbody>
     </table>
 
     <div class="users-pagination">${renderPaginationHTML(currentPage, totalPages, totalFiltered)}</div>
   `;
 
-  // Binds dos botões de plano
   wrap.querySelectorAll('[data-action="plan"]').forEach((btn) => {
     btn.addEventListener('click', () => openPlanModal(btn.dataset.id));
   });
 
-  // Binds dos botões de excluir
   wrap.querySelectorAll('[data-action="delete"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      openDeleteModal(btn.dataset.id, btn.dataset.name);
-    });
+    btn.addEventListener('click', () => openDeleteModal(btn.dataset.id, btn.dataset.name));
   });
 
   bindToolbar();
@@ -214,39 +282,58 @@ function paint() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Toolbar — busca + filtro + pageSize
+// Diagnóstico de planos (UP-01)
+// ─────────────────────────────────────────────────────────────
+function renderDiagnosticsHTML() {
+  if (state.plansSource === 'fallback') {
+    return `
+      <div class="plan-diag-banner">
+        <strong>Planos mostrados pelo modo de reserva do servidor.</strong>
+        A view <code>effective_plan</code> não respondeu (${esc(state.plansError || 'erro desconhecido')}).
+        Os planos exibidos são calculados de assinaturas/aluguéis ativos — a troca de
+        plano continua funcionando. Para corrigir definitivamente, aplique o arquivo
+        <code>sql/effective_plan.sql</code> no banco (Neon) e recarregue.
+      </div>`;
+  }
+  if (state.plansSource === 'none') {
+    return `
+      <div class="plan-diag-banner plan-diag-banner--error">
+        <strong>Não foi possível determinar os planos.</strong>
+        Falha ao consultar a view <code>effective_plan</code> e também o fallback.
+        Verifique o banco (Neon) e a aba <em>Planos</em> do painel.
+      </div>`;
+  }
+  return '';
+}
+
+// ─────────────────────────────────────────────────────────────
+// Toolbar
 // ─────────────────────────────────────────────────────────────
 function renderToolbarHTML() {
   const q = esc(state.search);
   const f = state.filter;
+
   return `
     <div class="users-toolbar__row">
-      <input type="search"
-             id="userSearch"
-             class="shop-search"
-             placeholder="Buscar por nome ou e-mail..."
-             aria-label="Buscar usuários"
-             value="${q}">
+      <input type="search" id="userSearch" class="shop-search" placeholder="Buscar por nome ou e-mail..." aria-label="Buscar usuários" value="${q}">
       <select id="userFilter" aria-label="Filtrar por plano">
-        <option value="all"     ${f === 'all'     ? 'selected' : ''}>Todos</option>
-        <option value="free"    ${f === 'free'    ? 'selected' : ''}>Free</option>
+        <option value="all" ${f === 'all' ? 'selected' : ''}>Todos</option>
+        <option value="free" ${f === 'free' ? 'selected' : ''}>Free</option>
         <option value="premium" ${f === 'premium' ? 'selected' : ''}>Premium</option>
-        <option value="anual"   ${f === 'anual'   ? 'selected' : ''}>Anual</option>
+        <option value="anual" ${f === 'anual' ? 'selected' : ''}>Anual</option>
       </select>
       <select id="userPageSize" aria-label="Itens por página">
-        ${PAGE_SIZE_OPTIONS
-          .map(
-            (n) =>
-              `<option value="${n}" ${state.pageSize === n ? 'selected' : ''}>${n} por página</option>`
-          )
-          .join('')}
+        ${PAGE_SIZE_OPTIONS.map((n) => `<option value="${n}" ${state.pageSize === n ? 'selected' : ''}>${n} por página</option>`).join('')}
       </select>
-    </div>
-  `;
+      ${state.hiddenAnonymized > 0 || state.includeAnonymized ? `
+      <label class="users-anon-toggle">
+        <input type="checkbox" id="userShowAnonymized" ${state.includeAnonymized ? 'checked' : ''}>
+        Anonimizados (${state.includeAnonymized ? state.all.filter(isAnonymizedUser).length : state.hiddenAnonymized} ocultos${state.includeAnonymized ? ' — visíveis' : ''})
+      </label>` : ''}
+    </div>`;
 }
 
 function bindToolbar() {
-  // Busca com debounce
   const searchEl = document.getElementById('userSearch');
   if (searchEl && searchEl.dataset.bound !== '1') {
     searchEl.dataset.bound = '1';
@@ -260,7 +347,6 @@ function bindToolbar() {
     });
   }
 
-  // Filtro
   const filterEl = document.getElementById('userFilter');
   if (filterEl && filterEl.dataset.bound !== '1') {
     filterEl.dataset.bound = '1';
@@ -271,15 +357,23 @@ function bindToolbar() {
     });
   }
 
-  // Page size
   const sizeEl = document.getElementById('userPageSize');
   if (sizeEl && sizeEl.dataset.bound !== '1') {
     sizeEl.dataset.bound = '1';
     sizeEl.addEventListener('change', () => {
-      const n = Number(sizeEl.value) || DEFAULT_PAGE_SIZE;
-      state.pageSize = n;
+      state.pageSize = Number(sizeEl.value) || DEFAULT_PAGE_SIZE;
       state.page = 1;
       paint();
+    });
+  }
+
+  const anonEl = document.getElementById('userShowAnonymized');
+  if (anonEl && anonEl.dataset.bound !== '1') {
+    anonEl.dataset.bound = '1';
+    anonEl.addEventListener('change', () => {
+      state.includeAnonymized = !!anonEl.checked;
+      state.page = 1;
+      renderUsersTable({ force: true }); // recarrega com/sem os anonimizados
     });
   }
 }
@@ -289,9 +383,7 @@ function bindToolbar() {
 // ─────────────────────────────────────────────────────────────
 function renderPaginationHTML(currentPage, totalPages, totalFiltered) {
   if (totalPages <= 1) {
-    return `<span class="users-pagination__info">
-      ${totalFiltered} usuário${totalFiltered === 1 ? '' : 's'}
-    </span>`;
+    return `<span class="users-pagination__info">${totalFiltered} usuário${totalFiltered === 1 ? '' : 's'}</span>`;
   }
 
   const prevDisabled = currentPage <= 1 ? 'disabled' : '';
@@ -300,28 +392,18 @@ function renderPaginationHTML(currentPage, totalPages, totalFiltered) {
   const windowSize = 5;
   let start = Math.max(1, currentPage - Math.floor(windowSize / 2));
   let end = Math.min(totalPages, start + windowSize - 1);
-  if (end - start + 1 < windowSize) {
-    start = Math.max(1, end - windowSize + 1);
-  }
+  if (end - start + 1 < windowSize) start = Math.max(1, end - windowSize + 1);
 
   const buttons = [];
   for (let p = start; p <= end; p++) {
-    buttons.push(`
-      <button type="button"
-              class="users-pagination__btn ${p === currentPage ? 'is-active' : ''}"
-              data-page="${p}"
-              aria-current="${p === currentPage ? 'page' : 'false'}">${p}</button>
-    `);
+    buttons.push(`<button type="button" class="users-pagination__btn ${p === currentPage ? 'is-active' : ''}" data-page="${p}" aria-current="${p === currentPage ? 'page' : 'false'}">${p}</button>`);
   }
 
   return `
     <button type="button" class="users-pagination__btn" data-page="prev" ${prevDisabled} aria-label="Página anterior">‹</button>
     ${buttons.join('')}
     <button type="button" class="users-pagination__btn" data-page="next" ${nextDisabled} aria-label="Próxima página">›</button>
-    <span class="users-pagination__info">
-      ${totalFiltered} usuário${totalFiltered === 1 ? '' : 's'}
-    </span>
-  `;
+    <span class="users-pagination__info">${totalFiltered} usuário${totalFiltered === 1 ? '' : 's'}</span>`;
 }
 
 function bindPagination(totalPages) {
@@ -331,13 +413,9 @@ function bindPagination(totalPages) {
   wrap.querySelectorAll('[data-page]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const val = btn.dataset.page;
-      if (val === 'prev') {
-        state.page = Math.max(1, state.page - 1);
-      } else if (val === 'next') {
-        state.page = Math.min(totalPages, state.page + 1);
-      } else {
-        state.page = Number(val) || 1;
-      }
+      if (val === 'prev') state.page = Math.max(1, state.page - 1);
+      else if (val === 'next') state.page = Math.min(totalPages, state.page + 1);
+      else state.page = Number(val) || 1;
       paint();
       document.getElementById('usersTable')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
@@ -350,72 +428,59 @@ function updateCount(shown, total) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Modal de alteração de plano
+// Modal de alteração de plano (UP-01: UM modal só)
 // ─────────────────────────────────────────────────────────────
 function openPlanModal(userId) {
   const user = state.all.find((u) => u.id === userId);
-  if (!user) {
-    toast('Usuário não encontrado.', '⚠');
-    return;
-  }
+  if (!user) { toast('Usuário não encontrado.', '⚠'); return; }
 
-  const planLabels = {
-    free: 'Free',
-    premium: 'Premium',
-    anual: 'Anual'
-  };
+  const currentLabel = PLAN_LABELS[user.plan] || user.plan || '—';
 
   openAdminModal(`
     <h3>Alterar plano</h3>
-
     <div class="plan-change-header">
       <strong>${esc(user.name || 'Sem nome')}</strong>
-      <span>${esc(user.email)}</span>
+      <span>${esc(user.email || '')}</span>
     </div>
-
     <div class="form-group">
       <label for="planSelect">Novo plano</label>
       <select id="planSelect">
-        <option value="free"    ${user.plan === 'free'    ? 'selected' : ''}>Free — apenas prévias</option>
+        <option value="free" ${user.plan === 'free' ? 'selected' : ''}>Free — apenas prévias</option>
         <option value="premium" ${user.plan === 'premium' ? 'selected' : ''}>Premium — mensal</option>
-        <option value="anual"   ${user.plan === 'anual'   ? 'selected' : ''}>Anual — assinatura anual</option>
+        <option value="anual" ${user.plan === 'anual' ? 'selected' : ''}>Anual — assinatura anual</option>
       </select>
     </div>
-
     <div id="planChangePreview" class="plan-change-preview" hidden>
       <span class="plan-change-preview__label">Plano atual:</span>
-      <span class="badge-mini">${esc(planLabels[user.plan] || user.plan || '—')}</span>
+      <span class="badge-mini">${esc(currentLabel)}</span>
       <span class="plan-change-preview__arrow">→</span>
       <span class="plan-change-preview__label">Novo:</span>
       <span class="badge-mini" id="planChangePreviewNew">—</span>
     </div>
-
     <p class="hint" style="color:var(--text-dim);font-size:0.8rem;margin-top:0.8rem;">
-      Ao mudar para <strong>Free</strong>, a assinatura ativa será cancelada.
-      Ao mudar para <strong>Premium</strong> ou <strong>Anual</strong>, será criada
-      uma assinatura manual (<code>provider: manual</code>).
+      Ao mudar para <strong>Free</strong>, a assinatura ativa será cancelada (inclusive
+      a cobrança recorrente no Mercado Pago, se houver). Ao mudar para
+      <strong>Premium</strong> ou <strong>Anual</strong>, será criada uma assinatura manual
+      pelo período do plano comercial ativo (configurado na aba <em>Planos</em>).
     </p>
-
     <div style="display:flex;gap:0.7rem;margin-top:1.5rem;justify-content:flex-end;">
       <button class="btn btn-outline btn-sm" id="planCancel" type="button">Cancelar</button>
-      <button class="btn btn-primary btn-sm" id="planConfirm" type="button" disabled>Confirmar alteração</button>
+      <button class="btn btn-primary btn-sm" id="planConfirm" type="button" disabled>Salvar novo plano</button>
     </div>
   `);
 
   const select = document.getElementById('planSelect');
   const confirmBtn = document.getElementById('planConfirm');
+  const cancelBtn = document.getElementById('planCancel');
   const preview = document.getElementById('planChangePreview');
   const previewNew = document.getElementById('planChangePreviewNew');
 
   const updateConfirmState = () => {
-    const newPlan = select.value;
-    const changed = newPlan !== user.plan;
-
-    confirmBtn.disabled = !changed;
-
+    const changed = select.value !== user.plan;
+    confirmBtn.disabled = !changed || confirmBtn.dataset.busy === '1';
     if (changed) {
       preview.hidden = false;
-      previewNew.textContent = planLabels[newPlan] || newPlan;
+      previewNew.textContent = PLAN_LABELS[select.value] || select.value;
     } else {
       preview.hidden = true;
       previewNew.textContent = '—';
@@ -425,142 +490,61 @@ function openPlanModal(userId) {
   select.addEventListener('change', updateConfirmState);
   updateConfirmState();
 
-  document.getElementById('planCancel').addEventListener('click', closeAdminModal);
-
-  select.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (!confirmBtn.disabled) confirmBtn.focus();
-    }
-  });
+  cancelBtn?.addEventListener('click', closeAdminModal);
 
   confirmBtn.addEventListener('click', async () => {
     const newPlan = select.value;
-    if (newPlan === user.plan) return;
+    if (newPlan === user.plan || confirmBtn.dataset.busy === '1') return;
 
-    const proceed = await confirmPlanChange(user, newPlan);
-    if (proceed) {
-      await applyPlanChange(user, newPlan);
+    confirmBtn.dataset.busy = '1';
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Salvando…';
+    select.disabled = true;
+    cancelBtn.disabled = true;
+
+    try {
+      await apiFetch('users', { method: 'PATCH', body: { userId: user.id, plan: newPlan } });
+
+      // Atualização otimista: a linha muda na hora (UP-01)
+      const row = state.all.find((u) => u.id === user.id);
+      if (row) row.plan = newPlan;
+      closeAdminModal();
+      toast(`Plano de ${user.name || user.email} alterado para "${PLAN_LABELS[newPlan] || newPlan}".`, '✓');
+      paint();
+      silentRefresh(); // revalida em silêncio (sem flash)
+    } catch (err) {
+      closeAdminModal();
+      if (err && err.status === 401) { toast('Sessão expirada.', '⚠'); throw err; }
+      if (err && err.status === 403) { toast('Sem permissão para alterar planos.', '⚠'); return; }
+      toast(err?.message || 'Falha ao atualizar plano.', '⚠');
     }
   });
 }
 
 // ─────────────────────────────────────────────────────────────
-// Modal de confirmação FINAL
-// ─────────────────────────────────────────────────────────────
-function confirmPlanChange(user, newPlan) {
-  return new Promise((resolve) => {
-    const planLabels = { free: 'Free', premium: 'Premium', anual: 'Anual' };
-
-    closeAdminModal();
-
-    openAdminModal(`
-      <h3>Confirmar alteração</h3>
-
-      <p style="color:var(--text-dim);margin-bottom:1rem;">
-        Tem certeza que deseja alterar o plano deste usuário?
-      </p>
-
-      <div class="plan-change-header">
-        <strong>${esc(user.name || 'Sem nome')}</strong>
-        <span>${esc(user.email)}</span>
-      </div>
-
-      <div class="plan-change-preview">
-        <span class="plan-change-preview__label">De:</span>
-        <span class="badge-mini">${esc(planLabels[user.plan] || user.plan || '—')}</span>
-        <span class="plan-change-preview__arrow">→</span>
-        <span class="plan-change-preview__label">Para:</span>
-        <span class="badge-mini" style="background:var(--accent);color:var(--bg);">
-          ${esc(planLabels[newPlan] || newPlan)}
-        </span>
-      </div>
-
-      <div style="display:flex;gap:0.7rem;margin-top:1.5rem;justify-content:flex-end;">
-        <button class="btn btn-outline btn-sm" id="confirmCancel" type="button">Cancelar</button>
-        <button class="btn btn-primary btn-sm" id="confirmProceed" type="button">Sim, alterar</button>
-      </div>
-    `);
-
-    document.getElementById('confirmCancel').addEventListener('click', () => {
-      closeAdminModal();
-      resolve(false);
-    });
-
-    document.getElementById('confirmProceed').addEventListener('click', () => {
-      closeAdminModal();
-      resolve(true);
-    });
-  });
-}
-
-// ─────────────────────────────────────────────────────────────
-// Aplicar alteração de plano
-// ─────────────────────────────────────────────────────────────
-async function applyPlanChange(user, plan) {
-  openAdminModal(`
-    <h3>Alterando plano…</h3>
-    <p style="color:var(--text-dim);">
-      Aplicando <strong>${esc(plan)}</strong> para
-      <strong>${esc(user.name || user.email)}</strong>.
-    </p>
-    <div style="margin-top:1rem;">
-      <div class="admin-loading">Processando…</div>
-    </div>
-  `);
-
-  try {
-    await apiFetch('users', {
-      method: 'PATCH',
-      body: { userId: user.id, plan }
-    });
-
-    closeAdminModal();
-    toast(`Plano de ${user.name || user.email} alterado para "${plan}".`, '✓');
-
-    await renderUsersTable({ force: true });
-  } catch (err) {
-    closeAdminModal();
-
-    if (err && (err.status === 401 || err.status === 403)) {
-      toast('Sessão expirada. Faça login novamente.', '⚠');
-      throw err;
-    }
-
-    toast(err?.message || 'Falha ao atualizar plano.', '⚠');
-  }
-}
-
-// ─────────────────────────────────────────────────────────────
-// Modal de EXCLUSÃO de usuário
+// Modal de exclusão = anonimização (LGPD) — confirmação digitada
 // ─────────────────────────────────────────────────────────────
 function openDeleteModal(userId, userName) {
   openAdminModal(`
     <h3 style="color:var(--danger);">Excluir usuário</h3>
-
     <p style="color:var(--text-dim);margin-bottom:1.5rem;">
-      Esta ação é <strong>permanente</strong> e apagará todas as assinaturas,
-      aluguéis e dados vinculados a este usuário.
+      O acesso será desativado e os dados pessoais serão <strong>anonimizados
+      permanentemente</strong> (nome, e-mail e senha são removidos; a assinatura
+      ativa é cancelada). O histórico financeiro é preservado para auditoria e
+      obrigações legais — por isso a exclusão é feita por anonimização.
+      <strong>Esta ação não pode ser desfeita.</strong>
     </p>
-
     <div class="plan-change-header" style="border-left:3px solid var(--danger);">
-      <strong>${esc(userName)}</strong>
+      <strong>${esc(userName || 'Sem nome')}</strong>
       <span>ID: ${esc(userId)}</span>
     </div>
-
     <div class="form-group" style="margin-top:1.5rem;">
-      <label for="deleteConfirmInput" style="color:var(--text-dim);">
-        Digite <strong style="color:var(--danger);">EXCLUIR</strong> para confirmar:
-      </label>
+      <label for="deleteConfirmInput" style="color:var(--text-dim);">Digite <strong style="color:var(--danger);">EXCLUIR</strong> para confirmar:</label>
       <input type="text" id="deleteConfirmInput" autocomplete="off" placeholder="EXCLUIR">
     </div>
-
     <div style="display:flex;gap:0.7rem;margin-top:1.5rem;justify-content:flex-end;">
       <button class="btn btn-outline btn-sm" id="deleteCancel" type="button">Cancelar</button>
-      <button class="btn btn-primary btn-sm" id="deleteProceed" type="button" disabled
-              style="background:var(--danger);color:#fff;">
-        Excluir permanentemente
-      </button>
+      <button class="btn btn-primary btn-sm" id="deleteProceed" type="button" disabled style="background:var(--danger);color:#fff;">Excluir usuário</button>
     </div>
   `);
 
@@ -575,28 +559,30 @@ function openDeleteModal(userId, userName) {
   cancelBtn.addEventListener('click', closeAdminModal);
 
   proceedBtn.addEventListener('click', async () => {
-    if (input.value.trim().toUpperCase() !== 'EXCLUIR') return;
+    if (input.value.trim().toUpperCase() !== 'EXCLUIR' || proceedBtn.dataset.busy === '1') return;
 
+    proceedBtn.dataset.busy = '1';
     proceedBtn.disabled = true;
-    proceedBtn.textContent = 'Excluindo…';
+    proceedBtn.textContent = 'Anonimizando…';
+    input.disabled = true;
+    cancelBtn.disabled = true;
 
     try {
-      await apiFetch(`users&id=${encodeURIComponent(userId)}`, {
-        method: 'DELETE'
-      });
+      await apiFetch('users', { method: 'DELETE', query: { id: userId } });
 
+      // Atualização otimista: some da lista na hora (UP-01)
+      state.all = state.all.filter((u) => u.id !== userId);
       closeAdminModal();
-      toast(`Usuário "${userName}" excluído com sucesso.`, '🗑️');
-
-      await renderUsersTable({ force: true });
+      toast(`Usuário "${userName}" excluído (anonimizado).`, '🗑️');
+      paint();
+      silentRefresh();
     } catch (err) {
       closeAdminModal();
-
-      if (err && (err.status === 401 || err.status === 403)) {
-        toast('Sessão expirada. Faça login novamente.', '⚠');
-        throw err;
+      if (err && err.status === 401) { toast('Sessão expirada.', '⚠'); throw err; }
+      if (err && err.status === 403) {
+        toast(err?.message || 'Sem permissão para excluir usuários.', '⚠');
+        return;
       }
-
       toast(err?.message || 'Falha ao excluir usuário.', '⚠');
     }
   });
@@ -605,6 +591,13 @@ function openDeleteModal(userId, userName) {
 // ─────────────────────────────────────────────────────────────
 // Badge
 // ─────────────────────────────────────────────────────────────
+// UP-02: usuário excluído (anonimizado) — marcadores determinísticos
+// gravados pelo backend ao anonimizar.
+function isAnonymizedUser(u) {
+  return String(u?.email || '').endsWith('@deleted.local') ||
+    String(u?.name || '') === 'Usuário Anonimizado';
+}
+
 function badgePlan(plan) {
   if (plan === 'free') return '<span class="badge-mini badge-free">Free</span>';
   if (plan === 'premium') return '<span class="badge-mini badge-premium">Premium</span>';
@@ -617,4 +610,5 @@ function badgePlan(plan) {
 // ─────────────────────────────────────────────────────────────
 export function invalidateUsersCache() {
   state.fetchedAt = 0;
-}
+  state.fetched = false;
+                 }
