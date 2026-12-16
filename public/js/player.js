@@ -1,6 +1,8 @@
 // js/player.js — v33.6 (Curtida apenas no miniplayer)
 'use strict';
 
+import { initPublicMiniPlayer } from './miniplayer.js';
+
 const DEFAULT_COVER = '/assets/img/tema.webp';
 const MAX_SHUFFLE_HISTORY = 50;
 const MAX_PLAYLIST_TRACKS = 50;
@@ -2466,11 +2468,27 @@ window.abrirPlaylist = async (playlistId) => {
 // fila embaralhada da discografia inteira e toca com repeat 'all' —
 // sem depender de fila salva no sessionStorage.
 
+window.JMPlayerBridge = {
+  getAudio: () => currentAudio,
+  getMeta: () => currentTrackMeta,
+  getContext: () => currentPlaybackContext,
+  isShuffle: () => shuffleEnabled,
+  getRepeat: () => repeatMode,
+  getShuffleOrder: () => ({
+    version: shuffleQueueVersion,
+    index: shuffleHistoryIndex,
+    history: shuffleHistory,
+    queue: shuffleQueue
+  }),
+  applyAudioDefaults: (audio) => { /* opcional: aplica volume/mudo salvos */ }
+};
+
 // ─── BOOT ───
 async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
+  initPublicMiniPlayer();
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
