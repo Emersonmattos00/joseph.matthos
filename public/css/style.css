@@ -3780,7 +3780,6 @@ section[aria-labelledby="destaqueTitle"] {
   align-items: center;
   justify-content: center;
   background: transparent;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
   color: #fff;
   cursor: pointer;
   transition: transform .15s ease, border-color .2s ease,
