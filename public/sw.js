@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v41'; // BUMP (RAD-03, 16/12/2026): rádio toca SOMENTE os áudios da pasta premium/ do R2 — (1) /api/public?radio=1 agora exige stream_key começando com premium/ (LIKE premium/%), então a fila server-side sai literalmente só com o conteúdo da pasta premium/; (2) player.js e radio.js não enfileiram mais o catálogo inteiro às cegas quando a API não sinaliza hasFullAudio (fail-closed: fila vazia em vez de risco de tocar fora da pasta). Mexe em api/public.js, js/player.js (v47), js/radio.js, player.html. O fetch de assets usa ignoreSearch:true, então sem este bump o navegador continuaria com os players antigos em cache.
+const CACHE_VERSION = 'jm-v42'; // BUMP (PLY-CSS, 16/12/2026): player público "desconstruído" — o css/player.css do repositório era da era fix-albuns (início de dezembro): sem MINI-PLAYER (barra fixa full-width, anel de progresso, capa, retrátil), sem capa grande SP-01/CV-01/CV-02, sem cabeçalhos das abas Músicas/Rádio, sem modais de checkout. O player.html/player.js/serviço já estavam novos; só o CSS do player estava velho no repo. Este pacote substitui css/player.css (e js/radio-queue.js, sem o R-07 hasFullAudio). Mexe em css/player.css, js/radio-queue.js, player.html (css ?v=46). O fetch de assets usa ignoreSearch:true, então sem este bump o navegador continuaria com o player.css antigo em cache.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
