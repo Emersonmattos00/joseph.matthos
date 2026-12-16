@@ -2468,20 +2468,6 @@ window.abrirPlaylist = async (playlistId) => {
 // fila embaralhada da discografia inteira e toca com repeat 'all' —
 // sem depender de fila salva no sessionStorage.
 
-window.JMPlayerBridge = {
-  getAudio: () => currentAudio,
-  getMeta: () => currentTrackMeta,
-  getContext: () => currentPlaybackContext,
-  isShuffle: () => shuffleEnabled,
-  getRepeat: () => repeatMode,
-  getShuffleOrder: () => ({
-    version: shuffleQueueVersion,
-    index: shuffleHistoryIndex,
-    history: shuffleHistory.slice(),
-    queue: shuffleQueue.slice()
-  })
-};
-
 // ─── BOOT ───
 async function bootPlayer() {
   if (isBooted) return;
@@ -2535,6 +2521,22 @@ async function bootPlayer() {
       try { sessionStorage.setItem('mini_collapsed', String(miniCollapsed)); } catch {}
       applyMiniCollapse(miniCollapsed);
     });
+
+    window.JMPlayerBridge = {
+  getAudio: () => currentAudio,
+  getMeta: () => currentTrackMeta,
+  getContext: () => currentPlaybackContext,
+  isShuffle: () => shuffleEnabled,
+  getRepeat: () => repeatMode,
+  getShuffleOrder: () => ({
+    version: shuffleQueueVersion,
+    index: shuffleHistoryIndex,
+    history: shuffleHistory,
+    queue: shuffleQueue
+  }),
+  applyAudioDefaults: (audio) => { /* opcional: aplica volume/mudo salvos */ }
+};
+  
   }
 
   // ─── Controles da aba Rádio (espelham os da aba player) ───
