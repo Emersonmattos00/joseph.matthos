@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v39'; // BUMP (ADM-TAB, 16/12/2026): correção do painel admin em tablet — o showAdminDashboard() setava display:grid inline no #adminDashboard, que sobrescrevia o display:block do layout em gaveta (ADM-HAMB); sem grid-template-columns o conteúdo ficava espremido numa coluna estreita à esquerda e o resto da tela em preto (retrato e paisagem). Agora: auth.js seta 'block', admin.css blindou com !important e ganhou media query de tablet. Mexe em js/admin/auth.js, css/admin.css, index.html. O fetch de assets usa ignoreSearch:true (css/admin.css?v=1013 casaria com o admin.css antigo em cache), então sem este bump o painel continuaria quebrado para quem já visitou.
+const CACHE_VERSION = 'jm-v41'; // BUMP (RAD-03, 16/12/2026): rádio toca SOMENTE os áudios da pasta premium/ do R2 — (1) /api/public?radio=1 agora exige stream_key começando com premium/ (LIKE premium/%), então a fila server-side sai literalmente só com o conteúdo da pasta premium/; (2) player.js e radio.js não enfileiram mais o catálogo inteiro às cegas quando a API não sinaliza hasFullAudio (fail-closed: fila vazia em vez de risco de tocar fora da pasta). Mexe em api/public.js, js/player.js (v47), js/radio.js, player.html. O fetch de assets usa ignoreSearch:true, então sem este bump o navegador continuaria com os players antigos em cache.
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
