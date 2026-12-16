@@ -375,6 +375,7 @@ function clearPlayerUI() {
   } catch (e) { console.warn(e); }
   try { resetProgressUI(); } catch (e) { console.warn(e); }
   try { const lc = document.getElementById('lyricsContent'); if (lc) lc.innerHTML = '<p class="lyrics-empty">Nenhuma letra sincronizada.</p>'; } catch (e) { console.warn(e); } // LYR-01
+  try { const lh = document.getElementById('lyricsHeadingTrack'); if (lh) lh.textContent = ''; } catch (e) { console.warn(e); } // HAB-01: limpa o título no cabeçalho da aba Letra
   try { if ('mediaSession' in navigator) navigator.mediaSession.metadata = null; } catch (e) { console.warn(e); }
 }
 
@@ -1038,6 +1039,9 @@ function attemptPlay(audioEl) {
 
 // ─── LYR-01: LETRA SINCRONIZADA ───
 function renderLyrics(meta) {
+  // HAB-01 (16/12/2026): o cabeçalho da aba Letra mostra o título da faixa atual.
+  const lyricsHeading = document.getElementById('lyricsHeadingTrack');
+  if (lyricsHeading) lyricsHeading.textContent = meta?.title ? ` · ${meta.title}` : '';
   const container = document.getElementById('lyricsContent');
   if (!container) return;
   const lyrics = Array.isArray(meta?.lyrics) ? meta.lyrics : [];

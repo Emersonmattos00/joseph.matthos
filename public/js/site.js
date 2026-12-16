@@ -829,27 +829,9 @@ function renderArtistHero() {
     banner.style.backgroundImage = 'transparent';
   }
 
-  const followBtn = document.getElementById('followBtn');
-  if (followBtn) {
-    const isFollowing = localStorage.getItem('jm_following') === '1';
-    followBtn.textContent = isFollowing ? 'SEGUINDO' : 'SIGA';
-    followBtn.classList.toggle('following', isFollowing);
-
-    if (followBtn.dataset.bound !== '1') {
-      followBtn.dataset.bound = '1';
-      followBtn.addEventListener('click', () => {
-        const now = localStorage.getItem('jm_following') === '1';
-        const newState = !now;
-        localStorage.setItem('jm_following', newState ? '1' : '0');
-
-        followBtn.textContent = newState ? 'SEGUINDO' : 'SIGA';
-        followBtn.classList.toggle('following', newState);
-
-        renderArtistStats();
-        toast(newState ? 'Seguindo Joseph Matthos' : 'Deixou de seguir', '✦');
-      });
-    }
-  }
+  // FLW-DEL (16/12/2026): botão "Seguir/SIGA" removido a pedido do artista.
+  // O bloco de binding do #followBtn foi retirado; a estatística de seguidores
+  // (renderArtistStats) virou número fixo, sem contar clique de "seguir".
 
   const settingsBtn = document.getElementById('settingsBtn');
   if (settingsBtn && settingsBtn.dataset.bound !== '1') {
@@ -876,14 +858,15 @@ function renderArtistHero() {
 // ─────────────────────────────────────────────────────────────
 // ESTATÍSTICAS (SEGUIDORES E CURTIDAS)
 // ─────────────────────────────────────────────────────────────
+// FLW-DEL (16/12/2026): sem o botão "seguir", o contador de seguidores
+// volta a ser o número base fixo; curtidas continuam contando o joinha.
 function renderArtistStats() {
   const BASE_FOLLOWERS = 1250;
   const BASE_LIKES = 3400;
 
-  const isFollowing = localStorage.getItem('jm_following') === '1';
   const isLiked = localStorage.getItem('jm_liked_artist') === '1';
 
-  const totalFollowers = BASE_FOLLOWERS + (isFollowing ? 1 : 0);
+  const totalFollowers = BASE_FOLLOWERS;
   const totalLikes = BASE_LIKES + (isLiked ? 1 : 0);
 
   const elFollowers = document.getElementById('statFollowers');
