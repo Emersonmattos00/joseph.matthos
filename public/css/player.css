@@ -159,7 +159,7 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 .tab-content {
-  display: none !important;
+  display: none !iortant;
   position: absolute;
   inset: 0;
   flex-direction: column;
@@ -169,11 +169,11 @@ body.player-page [role="slider"]:focus-visible {
 }
 
 .tab-content.active:not([hidden]) {
-  display: flex !important;
+  display: flex !iortant;
 }
 
 .tab-content[hidden] {
-  display: none !important;
+  display: none !iortant;
 }
 
 /* ─── 6. ABA PLAYER ─── */
@@ -340,7 +340,7 @@ body.player-page [role="slider"]:focus-visible {
 
 .albums-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-telate-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 1rem;
 }
 
@@ -433,7 +433,7 @@ body.player-page [role="slider"]:focus-visible {
   white-space: normal;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-cla: 2;
   -webkit-box-orient: vertical;
 }
 
@@ -529,7 +529,7 @@ body.player-page [role="slider"]:focus-visible {
   white-space: normal;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-cla: 2;
   -webkit-box-orient: vertical;
   line-height: 1.25;
 }
@@ -544,7 +544,7 @@ body.player-page [role="slider"]:focus-visible {
   white-space: normal;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-cla: 1;
   -webkit-box-orient: vertical;
   line-height: 1.25;
   margin-top: 2px;
@@ -631,7 +631,7 @@ body.player-page [role="slider"]:focus-visible {
   display: none;
 }
 
-.lyrics-empty {
+.lyrics-ety {
   color: var(--gold-soft);
   font-size: 1.2rem;
   font-style: italic;
@@ -1154,7 +1154,7 @@ body.player-page [role="slider"]:focus-visible {
     font-size: 1.35rem;
   }
   .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    grid-telate-columns: repeat(auto-fill, minmax(120px, 1fr));
   }
   .album-tracklist-cover {
     width: 80px;
@@ -1182,7 +1182,7 @@ body.player-page [role="slider"]:focus-visible {
     height: 48px;
   }
   .albums-list {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    grid-telate-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 }
 
@@ -1256,9 +1256,9 @@ body.player-page [role="slider"]:focus-visible {
   body.player-page *,
   body.player-page *::before,
   body.player-page *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !iortant;
+    animation-iteration-count: 1 !iortant;
+    transition-duration: 0.01ms !iortant;
   }
   .music-player--fullscreen.is-buffering::after {
     animation: none;
@@ -1273,7 +1273,7 @@ body.player-page [role="slider"]:focus-visible {
 .music-item {
   display: flex;
   align-items: center;
-  justify-content: space-between; /* Empurra o play-area pra esquerda e as ações pra direita */
+  justify-content: space-between; /* Eurra o play-area pra esquerda e as ações pra direita */
   padding: 8px 12px;
   border-radius: 6px;
   transition: background-color 0.2s;
@@ -1304,7 +1304,7 @@ body.player-page [role="slider"]:focus-visible {
   align-items: center;
   gap: 16px; /* Espaço entre os botões da direita */
   margin-left: 16px;
-  flex-shrink: 0; /* Impede que os botões sejam esmagados */
+  flex-shrink: 0; /* Iede que os botões sejam esmagados */
 }
 
 /* Ajuste fino do texto para não sobrepor o fundo */
@@ -1516,7 +1516,7 @@ body.player-page [role="slider"]:focus-visible {
 #rentModalPlayer .rent-options { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
 #rentModalPlayer .rent-option {
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  grid-telate-columns: 20px 1fr auto;
   align-items: center;
   gap: 0.9rem;
   padding: 0.85rem 1rem;
