@@ -92,7 +92,14 @@ export function collectRadioTracks(albums, resolveTracks = defaultResolveTracks)
         trackId,
         trackIndex,
         title: track.title || '—',
-        albumTitle: album.title || ''
+        albumTitle: album.title || '',
+        // R-07 (06/12/2026 — "rádio toca prévias para premium"): transporta a
+        // flag projetada pela API (RAD-01) para que o filtro de áudio completo
+        // no radio.js FUNCIONE também na fila do index. Ausente (API antiga) =
+        // indefinido → radio.js enfileira tudo (comportamento de fallback).
+        hasFullAudio: typeof track.hasFullAudio === 'boolean'
+          ? track.hasFullAudio
+          : undefined
       });
     }
   }
