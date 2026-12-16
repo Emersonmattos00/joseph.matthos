@@ -29,7 +29,7 @@ import { renderSocialEditor, bindSocialsAddButton } from './editors/socials.js';
 import { getByPath, setByPath } from './ui/dom.js';
 import { toast } from './ui/toast.js';
 import { renderBackupInfo } from './backup.js';
-import { initAdminMiniPlayer } from './miniplayer.js'; // MP-01
+import { initAdminMiniPlayer } from './miniplayer.js?v=46'; // MP-01
 import { DEFAULT_CONTENT } from '../config.js';
 import { safeMediaUrl } from '../utils.js';
 
@@ -62,6 +62,7 @@ async function bootstrap() {
   console.log('[admin] bootstrap iniciado');
 
   initAdminShortcuts();
+  initAdminDrawer(); // ADM-HAMB: gaveta do menu
   bindNavTabs();
   bindContentInputs();
   bindGlobalActions();
@@ -147,6 +148,64 @@ export async function loadAdminContentAndRender() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// ADM-HAMB (16/12/2026): menu do painel em gaveta retrátil —
+// o botão de três linhas (hambúrguer) abre e o X fecha. Fecha
+// também com Esc, clique no fundo escurecido ou ao escolher
+// uma seção. Bind único via dataset (idempotente no rebind).
+// ─────────────────────────────────────────────────────────────
+function initAdminDrawer() {
+  const toggle = document.getElementById('adminMenuToggle');
+  if (!toggle || toggle.dataset.drawerBound === '1') return;
+  toggle.dataset.drawerBound = '1';
+
+  const closeBtn = document.getElementById('adminMenuClose');
+  const backdrop = document.getElementById('adminDrawerBackdrop');
+  const sidebar = document.querySelector('.admin-sidebar');
+
+  const isOpen = () => document.body.classList.contains('admin-drawer-open');
+
+  const openDrawer = () => {
+    document.body.classList.add('admin-drawer-open');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.setAttribute('aria-label', 'Abrir menu (aberto)');
+    if (closeBtn) closeBtn.focus();
+  };
+
+  const closeDrawer = () => {
+    document.body.classList.remove('admin-drawer-open');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Abrir menu');
+  };
+
+  toggle.addEventListener('click', () => {
+    if (isOpen()) closeDrawer(); else openDrawer();
+  });
+
+  if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+  if (backdrop) backdrop.addEventListener('click', closeDrawer);
+
+  // Esc fecha e devolve o foco ao hambúrguer
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isOpen()) {
+      closeDrawer();
+      toggle.focus();
+    }
+  });
+
+  // Sair/Ver site (no pé da gaveta) também fecham, para não
+  // carregar o estado aberto ao voltar ao painel
+  if (sidebar) {
+    sidebar.addEventListener('click', (e) => {
+      if (e.target.closest('#adminViewSite, #adminLogout')) closeDrawer();
+    });
+  }
+
+  // Disponibiliza para onClickNavButton (fecha ao trocar de aba)
+  window.__adminCloseDrawer = closeDrawer;
+  console.log('[admin] gaveta do menu pronta (ADM-HAMB)');
+}
+
+// ─────────────────────────────────────────────────────────────
 // Nav tabs
 // ─────────────────────────────────────────────────────────────
 function bindNavTabs() {
@@ -213,6 +272,9 @@ async function onClickNavButton(event) {
 
   const titleEl = document.getElementById('adminTabTitle');
   if (titleEl) titleEl.textContent = TAB_TITLES[tab] || tab;
+
+  // ADM-HAMB: escolheu a seção, a gaveta recolhe de volta
+  if (typeof window.__adminCloseDrawer === 'function') window.__adminCloseDrawer();
 
   try {
     if (tab === 'usuarios') {
