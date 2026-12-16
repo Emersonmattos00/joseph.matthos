@@ -63,7 +63,9 @@ export const SITE = {
   filter: 'all',
   expandedAlbumId: null,
   shopSearch: '',
-  artistTab: 'lancamentos'
+  artistTab: 'lancamentos',
+  // NAV-01: navegação da discografia (busca, ordenação e modo de visão).
+  disco: { view: 'carousel', sort: 'recentes', q: '' }
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -195,6 +197,7 @@ async function boot() {
     safeRun('renderArtistStats', renderArtistStats, sink);
     safeRun('renderSpotifySections', renderSpotifySections, sink);
     safeRun('initCarousels', initCarousels, sink);
+    safeRun('initDiscoNav', initDiscoNav, sink);
     safeRun('bindArtistTabs', bindArtistTabs, sink);
     safeRun('applyArtistTabFilter', () => applyArtistTabFilter(SITE.artistTab || 'todos'), sink);
   };
@@ -325,7 +328,8 @@ function rerenderCatalogSections() {
     applyContentToSite, renderDiscography, renderPlaylists,
     renderArtistHero, renderArtistStats, renderSpotifySections,
     () => applyArtistTabFilter(SITE.artistTab || 'todos'),
-    initCarousels
+    initCarousels,
+    initDiscoNav // NAV-01: reaplica busca/ordenação/modo após re-render do catálogo
   ];
   for (const fn of steps) {
     try { if (typeof fn === 'function') fn(); }
@@ -448,59 +452,15 @@ async function fetchPublicCatalog() {
   if (!response.ok) {
     // DB-01: inclui o código de erro da API (ex.: [DATABASE_NOT_CONFIGURED])
     // para o console ficar diagnosticável sem acesso aos logs da Vercel.
-    // DEPLOY-STALE (07/12/2026 — 3ª rodada "deu ruim"): o backend atual
-    // SEMPRE carimba "build" nas respostas JSON (200 e 500). Resposta de
-    // erro SEM "build" (ou corpo não-JSON, ex.: página FUNCTION_INVOCATION_FAILED
-    // da Vercel) = função ANTIGA em produção. O erro antigo devolvia "error"
-    // como OBJETO — que aparecia como [[object Object]] no console.
-    let apiErrorCode = null;   // string (backend atual) ou objeto (backend antigo)
-    let apiBuild = null;       // carimbo de versão (só no backend atual)
-    let bodyIsJson = false;
-    try {
-      const body = await response.json();
-      bodyIsJson = true;
-      apiErrorCode = body?.error ?? null;
-      apiBuild = body?.build ?? null;
-    } catch { /* corpo não-JSON — típico de página HTML de erro da Vercel */ }
-
-    SITE._backendStale = !apiBuild;
-    if (!apiBuild) {
-      console.warn('[public] Backend em produção está DESATUALIZADO '
-        + '(resposta de erro sem carimbo "build"'
-        + (bodyIsJson ? '' : '; corpo não-JSON — típico de FUNCTION_INVOCATION_FAILED')
-        + '). O código corrigido não foi aplicado: refaça o deploy do PACOTE COMPLETO '
-        + '(api/ + public/ + vercel.json + package.json — veja LEIA-ME).');
-    }
-
-    let codeText = '';
-    if (apiErrorCode != null) {
-      if (typeof apiErrorCode === 'object') {
-        // Backend antigo: "error" é objeto → mostre o JSON real no console
-        // em vez de [[object Object]].
-        try { codeText = ` [${JSON.stringify(apiErrorCode).slice(0, 140)}]`; }
-        catch { codeText = ' [erro-objeto]'; }
-      } else {
-        codeText = ` [${String(apiErrorCode)}]`;
-      }
-    }
-    const err = new Error(`Erro HTTP ${response.status} ao carregar catálogo.${codeText}`);
-    err.backendStale = !apiBuild;
-    err.bodyWasJson = bodyIsJson;
-    throw err;
+    let apiErrorCode = null;
+    try { apiErrorCode = (await response.json())?.error || null; } catch { /* corpo não-JSON */ }
+    throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.${apiErrorCode ? ` [${apiErrorCode}]` : ''}`);
   }
 
   const json = await response.json();
 
   if (!json || json.ok !== true) {
     throw new Error(json?.error || 'Resposta inválida da API pública.');
-  }
-
-  // DEPLOY-STALE: resposta 200 também tem carimbo no backend atual. Sem ele,
-  // o catálogo pode até renderizar, mas com código/API antigos em produção.
-  SITE._backendStale = !json.build;
-  if (!json.build) {
-    console.warn('[public] Backend antigo detectado (resposta 200 sem "build") '
-      + '— refaça o deploy do pacote completo para atualizar as funções da API.');
   }
 
   // CAT-03: albumsError=true significa que a consulta de álbuns falhou
@@ -851,7 +811,7 @@ function renderArtistHero() {
     // AUDIT 06/12/2026: era fixado em pub-…r2.dev (CDN legado) — o avatar é
     // asset local do site; URL relativa funciona em qualquer domínio/CDN
     // (josephmatthos.com.br, Render, localhost) sem dependência de bucket.
-    const imageUrl = 'assets/img/avatar.webp';
+    const imageUrl = 'assets/img/avatarjm.webp';
     const safe = safeMediaUrl(imageUrl);
 
     if (safe) {
@@ -1091,11 +1051,6 @@ function renderSpotifySections() {
       lancamentosEl.innerHTML = SITE._catalogError
         ? '<div class="catalog-error-box">'
           + '<p>Catálogo temporariamente indisponível (falha ao consultar o servidor).</p>'
-          + (SITE._backendStale
-            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> o servidor respondeu com uma versão ANTIGA do backend '
-              + '(sem carimbo de versão). O deploy do código corrigido não foi aplicado — refaça o deploy do pacote completo '
-              + '(api/ + public/ + vercel.json + package.json) e verifique /api/health.</p>'
-            : '')
           + '<p class="catalog-error-hint">Tentando reconectar automaticamente… ou clique abaixo.</p>'
           + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button>'
           + '</div>'
@@ -1135,9 +1090,6 @@ function renderSpotifySections() {
     if (sortedAlbums.length === 0) {
       albunsRecentesEl.innerHTML = SITE._catalogError
         ? '<div class="catalog-error-box"><p>Catálogo temporariamente indisponível.</p>'
-          + (SITE._backendStale
-            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> backend ANTIGO em produção — refaça o deploy do pacote completo (veja /api/health).</p>'
-            : '')
           + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button></div>'
         : '<p style="color:white; text-align:center;">Nenhum álbum publicado ainda.</p>';
 
@@ -1168,6 +1120,259 @@ function renderSpotifySections() {
       });
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// NAV-01 — NAVEGAÇÃO DA DISCOGRAFIA (busca, ordenar, ver todos)
+// Com 37+ álbuns, navegar só com as setas do carrossel é lento.
+// Esta camada adiciona: busca por nome (ignora acentos), ordenação
+// A–Z / Z–A / Recentes, contador e botão "Ver todos" que troca o
+// carrossel por uma grade completa. Bônus: arrastar com o mouse no
+// carrossel e navegação por teclado nos cards (Tab/Enter/←/→).
+// ─────────────────────────────────────────────────────────────
+let _discoCardIdsSig = '';
+let _discoRecentesOrder = new Map();
+let _discoLastApplied = { q: null, sort: null, view: null };
+
+function discoNormalize(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function getDiscoTrack() {
+  const section = document.getElementById('secao-lancamentos');
+  if (!section) return null;
+  // Antes do 1º initCarousels os cards moram na grade; depois, no track.
+  return section.querySelector('.amz-carousel-track')
+    || section.querySelector('#gridLancamentos')
+    || null;
+}
+
+function enableDragScroll(track) {
+  if (!track || track.dataset.dragBound === '1') return;
+  track.dataset.dragBound = '1';
+
+  let isDown = false;
+  let startX = 0;
+  let startScroll = 0;
+  let moved = 0;
+  let suppressClick = false;
+
+  // Suprime o clique do card quando o mouse estava ARRASTANDO, não clicando.
+  track.addEventListener('click', (e) => {
+    if (!suppressClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressClick = false;
+  }, true);
+
+  // Imagens não podem iniciar drag nativo do navegador dentro do carrossel.
+  track.addEventListener('dragstart', (e) => e.preventDefault());
+
+  track.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return; // toque já rola nativamente
+    if (track.closest('.disco-grid-mode')) return;           // na grade não há arrasto
+    isDown = true;
+    moved = 0;
+    startX = e.clientX;
+    startScroll = track.scrollLeft;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!isDown) return;
+    const dx = e.clientX - startX;
+    moved = Math.abs(dx);
+    if (moved < 5) return;
+    if (!track.classList.contains('is-dragging')) {
+      track.classList.add('is-dragging');
+      try { track.setPointerCapture(e.pointerId); } catch { /* sem captura, segue */ }
+    }
+    track.scrollLeft = startScroll - dx;
+  }, { passive: true });
+
+  const endDrag = () => {
+    if (!isDown) return;
+    isDown = false;
+    track.classList.remove('is-dragging');
+    if (moved > 6) {
+      suppressClick = true;
+      // Reativa o snap suave (o CSS de .is-dragging desligou) e atualiza setas.
+      track.dispatchEvent(new Event('scroll'));
+      setTimeout(() => { suppressClick = false; }, 80);
+    }
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+}
+
+function applyDiscoNav() {
+  const section = document.getElementById('secao-lancamentos');
+  if (!section) return;
+  const track = getDiscoTrack();
+  if (!track) return;
+  const cards = Array.from(track.children)
+    .filter((el) => el.classList && el.classList.contains('spotify-card'));
+  const toolbar = document.getElementById('discoToolbar');
+  const emptyEl = document.getElementById('discoEmpty');
+  const countEl = document.getElementById('discoCount');
+  const searchClear = document.getElementById('discoSearchClear');
+
+  // Sem álbuns publicados (ou caixa de erro de catálogo): barra oculta.
+  if (toolbar) toolbar.hidden = cards.length === 0;
+
+  // Ordem "Recentes" canônica: capturada quando o CONJUNTO de cards muda
+  // (1º render e re-renders do catálogo). A assinatura é insensível à ordem
+  // — se usasse a ordem do DOM, ordenar A–Z mudaria a assinatura e a ordem
+  // original se perderia ao voltar para "Recentes".
+  const sig = cards.map((c) => c.dataset.albumId || '').sort().join('|');
+  if (sig !== _discoCardIdsSig) {
+    _discoCardIdsSig = sig;
+    _discoRecentesOrder = new Map(cards.map((c, i) => [String(c.dataset.albumId), i]));
+  }
+
+  // Teclado: Tab alcança cada álbum; Enter/Espaço abre; ←/→ navegam entre cards.
+  cards.forEach((card) => {
+    if (card.dataset.discoBound === '1') return;
+    card.dataset.discoBound = '1';
+    card.tabIndex = 0;
+    card.setAttribute('role', 'link');
+    const titleEl = card.querySelector('.spotify-card-title');
+    card.setAttribute('aria-label', `Abrir álbum ${titleEl ? titleEl.textContent.trim() : ''}`);
+    card.addEventListener('keydown', (e) => {
+      const next = card.nextElementSibling;
+      const prev = card.previousElementSibling;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        card.click();
+      } else if (e.key === 'ArrowRight' && next && next.classList.contains('spotify-card')) {
+        e.preventDefault();
+        next.focus();
+        next.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      } else if (e.key === 'ArrowLeft' && prev && prev.classList.contains('spotify-card')) {
+        e.preventDefault();
+        prev.focus();
+        prev.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      }
+    });
+  });
+
+  // Busca (ignora acentos: "musica" encontra "Música").
+  const rawQ = (SITE.disco.q || '').trim();
+  const q = discoNormalize(rawQ);
+  let visible = 0;
+  cards.forEach((card) => {
+    const titleEl = card.querySelector('.spotify-card-title');
+    const hit = !q || discoNormalize(titleEl ? titleEl.textContent : '').includes(q);
+    // O CSS do carrossel usa display:flex !important — o display:none do card
+    // também precisa de !important via style.setProperty para vencer.
+    if (hit) {
+      if (card.style.getPropertyPriority('display')) card.style.removeProperty('display');
+      visible++;
+    } else {
+      card.style.setProperty('display', 'none', 'important');
+    }
+  });
+
+  // Ordenação: reordena os cards dentro do track.
+  if (SITE.disco.sort === 'az' || SITE.disco.sort === 'za') {
+    const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+    const titleOf = (card) => {
+      const t = card.querySelector('.spotify-card-title');
+      return t ? t.textContent.trim() : '';
+    };
+    const sorted = cards.slice().sort((a, b) => {
+      const cmp = collator.compare(titleOf(a), titleOf(b));
+      return SITE.disco.sort === 'az' ? cmp : -cmp;
+    });
+    sorted.forEach((card) => track.appendChild(card));
+  } else {
+    // "Recentes": restaura a ordem original da API.
+    const restored = cards.slice().sort((a, b) =>
+      (_discoRecentesOrder.get(String(a.dataset.albumId)) ?? 0)
+      - (_discoRecentesOrder.get(String(b.dataset.albumId)) ?? 0)
+    );
+    restored.forEach((card) => track.appendChild(card));
+  }
+
+  // Contador e estado vazio da busca.
+  const singular = cards.length === 1 ? 'álbum' : 'álbuns';
+  if (countEl) countEl.textContent = q
+    ? `${visible} de ${cards.length} ${singular}`
+    : `${cards.length} ${singular}`;
+  if (emptyEl) {
+    const none = cards.length > 0 && visible === 0;
+    emptyEl.hidden = !none;
+    if (none) emptyEl.textContent = `Nenhum álbum encontrado para “${rawQ}”.`;
+  }
+  if (searchClear) searchClear.hidden = !rawQ;
+
+  // Modo grade ("Ver todos"): mesma lista, exibida em colunas.
+  const isGrid = SITE.disco.view === 'grid';
+  section.classList.toggle('disco-grid-mode', isGrid);
+  const toggleLabel = section.querySelector('[data-disco-toggle-label]');
+  if (toggleLabel) toggleLabel.textContent = isGrid ? 'Ver menos' : 'Ver todos';
+  const toggleBtn = section.querySelector('#discoToggle');
+  if (toggleBtn) toggleBtn.setAttribute('aria-pressed', String(isGrid));
+
+  // Troca de busca/ordenação: volta ao início do carrossel.
+  const changed = _discoLastApplied.q !== rawQ
+    || _discoLastApplied.sort !== SITE.disco.sort
+    || _discoLastApplied.view !== SITE.disco.view;
+  if (changed && !isGrid) track.scrollLeft = 0;
+  _discoLastApplied = { q: rawQ, sort: SITE.disco.sort, view: SITE.disco.view };
+
+  // Setas do carrossel podem ficar desatualizadas após esconder/mostrar cards.
+  track.dispatchEvent(new Event('scroll'));
+
+  // Arrastar com o mouse (desktop) — só faz efeito no modo carrossel.
+  enableDragScroll(track);
+}
+
+function initDiscoNav() {
+  const section = document.getElementById('secao-lancamentos');
+  if (!section) return;
+  // Sempre reaplica (re-render do catálogo muda os cards); bind só 1×.
+  if (section.dataset.discoNavBound !== '1') {
+    section.dataset.discoNavBound = '1';
+
+    const searchInput = document.getElementById('discoSearch');
+    const searchClear = document.getElementById('discoSearchClear');
+    const toggleBtn = document.getElementById('discoToggle');
+
+    if (searchInput) {
+      searchInput.addEventListener('input', debounce(() => {
+        SITE.disco.q = searchInput.value;
+        applyDiscoNav();
+      }, 200));
+    }
+    if (searchClear) {
+      searchClear.addEventListener('click', () => {
+        SITE.disco.q = '';
+        if (searchInput) { searchInput.value = ''; searchInput.focus(); }
+        applyDiscoNav();
+      });
+    }
+    section.querySelectorAll('[data-disco-sort]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        SITE.disco.sort = chip.dataset.discoSort || 'recentes';
+        section.querySelectorAll('[data-disco-sort]').forEach((c) => {
+          const active = c === chip;
+          c.classList.toggle('is-active', active);
+          c.setAttribute('aria-pressed', String(active));
+        });
+        applyDiscoNav();
+      });
+    });
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        SITE.disco.view = SITE.disco.view === 'grid' ? 'carousel' : 'grid';
+        applyDiscoNav();
+      });
+    }
+  }
+  applyDiscoNav();
 }
 
 function renderSpotifyCard(item, type = 'album') {
