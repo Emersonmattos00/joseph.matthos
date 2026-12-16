@@ -2477,10 +2477,9 @@ window.JMPlayerBridge = {
   getShuffleOrder: () => ({
     version: shuffleQueueVersion,
     index: shuffleHistoryIndex,
-    history: shuffleHistory,
-    queue: shuffleQueue
-  }),
-  applyAudioDefaults: (audio) => { /* opcional: aplica volume/mudo salvos */ }
+    history: shuffleHistory.slice(),
+    queue: shuffleQueue.slice()
+  })
 };
 
 // ─── BOOT ───
