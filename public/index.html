@@ -167,12 +167,8 @@
             <div class="artist-actions">
               <div class="social-links" id="socialLinks"></div>
 
-              <button class="btn btn-follow" id="followBtn">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <path d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.9 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z" fill="currentColor"/>
-                </svg>
-                Reproduzir Músicas Semelhantes
-              </button>
+              <!-- FLW-DEL (16/12/2026): botão "Seguir/SIGA" removido a pedido do
+                   artista — o destaque de curtir fica no botão de coração ao lado. -->
 
               <button class="btn btn-icon-round" id="settingsBtn" aria-label="Curtir" title="Curtir">
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -708,7 +704,7 @@
   <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
 </div>
 
-<script type="module" src="js/site.js?v=1014"></script>
+<script type="module" src="js/site.js?v=1015"></script>
 <!-- AUDIT 06/12/2026: registro do Service Worker — o sw.js existia desde
      sempre, mas NUNCA era registrado: offline, cache de assets e o fallback
      de imagem/erro não funcionavam. Idempotente; ignora localhost. -->

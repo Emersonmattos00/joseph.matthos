@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0b0a0c">
   <title>Player — Joseph Matthos</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=46">
-  <link rel="stylesheet" href="/css/player.css?v=46">
+  <link rel="stylesheet" href="/css/style.css?v=47">
+  <link rel="stylesheet" href="/css/player.css?v=47">
 </head>
 <body class="player-page">
 
@@ -191,12 +191,22 @@
       <!-- ABA ÁLBUNS -->
       <section class="tab-content" id="tab-albums"
                role="tabpanel" aria-labelledby="tab-button-albums" tabindex="0" hidden>
+        <!-- HAB-01 (16/12/2026): cabeçalho da aba, mesma linguagem visual da rádio -->
+        <div class="tab-heading" aria-hidden="true">
+          <span class="tab-heading-dot"></span>
+          <span class="tab-heading-label">Álbuns · Joseph Matthos</span>
+        </div>
         <div class="albums-list" id="albumsList"></div>
       </section>
 
       <!-- ABA MÚSICAS -->
       <section class="tab-content" id="tab-music"
                role="tabpanel" aria-labelledby="tab-button-music" tabindex="0" hidden>
+        <!-- HAB-01 (16/12/2026): cabeçalho da aba, mesma linguagem visual da rádio -->
+        <div class="tab-heading" aria-hidden="true">
+          <span class="tab-heading-dot"></span>
+          <span class="tab-heading-label">Músicas · Joseph Matthos</span>
+        </div>
         <div class="album-tracklist-header" id="albumTracklistHeader" style="display: none;">
           <div class="album-tracklist-cover" id="albumHeaderCover"></div>
           <div class="album-tracklist-info">
@@ -214,6 +224,11 @@
       <!-- ABA LETRA -->
       <section class="tab-content" id="tab-lyrics"
                role="tabpanel" aria-labelledby="tab-button-lyrics" tabindex="0" hidden>
+        <!-- HAB-01 (16/12/2026): cabeçalho da aba, com o título da faixa atual -->
+        <div class="tab-heading" aria-hidden="true">
+          <span class="tab-heading-dot"></span>
+          <span class="tab-heading-label">Letra<span id="lyricsHeadingTrack"></span></span>
+        </div>
         <div class="lyrics-scroll" id="lyricsContent">
           <p class="lyrics-empty">Nenhuma letra sincronizada.</p>
         </div>
@@ -321,7 +336,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/player.js?v=47"></script>
+  <script type="module" src="/js/player.js?v=48"></script>
   <!-- AUDIT 06/12/2026: registro do SW no player (mesmo escopo '/', idempotente). -->
   <script>
     (function () {
