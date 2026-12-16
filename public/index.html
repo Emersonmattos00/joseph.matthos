@@ -12,24 +12,22 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Joseph Matthos | Plataforma Oficial">
 <meta property="og:description" content="Rimas que pensam. Discografia completa, prévias gratuitas.">
-<meta property="og:image" content="https://josephmatthos.com.br/assets/img/tema.webp">
+<meta property="og:image" content="https://josephmatthos.vercel.app/assets/img/tema.webp">
 <meta property="og:image:alt" content="Banner de Joseph Matthos">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="1200">
 <meta property="og:image:type" content="image/webp">
-<meta property="og:url" content="https://josephmatthos.com.br/">
+<meta property="og:url" content="https://josephmatthos.vercel.app/">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="Joseph Matthos">
-
-<link rel="canonical" href="https://josephmatthos.com.br/">
 
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Joseph Matthos | Plataforma Oficial">
 <meta name="twitter:description" content="Rimas que pensam. Discografia completa, prévias gratuitas.">
-<meta name="twitter:image" content="https://josephmatthos.com.br/assets/img/boomboombap.webp">
+<meta name="twitter:image" content="https://josephmatthos.vercel.app/assets/img/boomboombap.webp">
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"MusicGroup","name":"Joseph Matthos","genre":["Rap","Hip Hop","Poesia"],"description":"Rapper poético, filosófico e inspirador.","url":"https://josephmatthos.com.br","image":"https://josephmatthos.com.br/assets/img/boomboombap.webp"}
+{"@context":"https://schema.org","@type":"MusicGroup","name":"Joseph Matthos","genre":["Rap","Hip Hop","Poesia"],"description":"Rapper poético, filosófico e inspirador.","url":"https://josephmatthos.vercel.app","image":"https://josephmatthos.vercel.app/assets/img/boomboombap.webp"}
 </script>
 
 <script>
@@ -37,73 +35,20 @@
     var host = location.hostname;
     var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     if (isLocal) return;
-
-    /* LGPD (05/12/2026): o Google AdSense usa cookies de anúncio. O script
-       só carrega após consentimento explícito no banner; a escolha fica em
-       localStorage ("jm-cookie-consent": accepted | refused). */
-    var KEY = 'jm-cookie-consent';
-    function loadAds() {
-      if (document.getElementById('jm-ads-loader')) return;
-      var s = document.createElement('script');
-      s.id = 'jm-ads-loader';
-      s.async = true;
-      s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7190208592008203';
-      s.crossOrigin = 'anonymous';
-      document.head.appendChild(s);
-    }
-    window.__jmLoadAds = loadAds;
-
-    var saved = null;
-    try { saved = localStorage.getItem(KEY); } catch (e) {}
-    if (saved === 'accepted') { loadAds(); return; }
-    if (saved === 'refused') return;
-
-    function choose(value) {
-      try { localStorage.setItem(KEY, value); } catch (e) {}
-      if (value === 'accepted') loadAds();
-      var b = document.getElementById('jmCookieBanner');
-      if (b) b.remove();
-    }
-
-    function mount() {
-      var b = document.createElement('div');
-      b.id = 'jmCookieBanner';
-      b.className = 'cookie-banner';
-      b.setAttribute('role', 'region');
-      b.setAttribute('aria-label', 'Aviso de cookies');
-      b.innerHTML =
-        '<p class="cookie-banner__text">Este site usa cookies — inclusive de anúncios do Google AdSense — para manter a plataforma no ar e gratuita. Você escolhe: <a href="/politica-privacidade.html">Política de Privacidade</a>.</p>' +
-        '<div class="cookie-banner__actions">' +
-        '<button type="button" class="cookie-btn cookie-btn--ghost" id="jmCookieRefuse">Recusar</button>' +
-        '<button type="button" class="cookie-btn cookie-btn--primary" id="jmCookieAccept">Aceitar</button>' +
-        '</div>';
-      document.body.appendChild(b);
-      document.getElementById('jmCookieAccept').addEventListener('click', function () { choose('accepted'); });
-      document.getElementById('jmCookieRefuse').addEventListener('click', function () { choose('refused'); });
-    }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', mount);
-    } else {
-      mount();
-    }
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7190208592008203';
+    s.crossOrigin = 'anonymous';
+    document.head.appendChild(s);
   })();
 </script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
-<!-- PERF (04/12/2026 — "delays no site"): o CSS do Font Awesome era
-     render-blocking (~120KB + fontes externas) e NÃO era usado — o único
-     ícone (torre de rádio) virou SVG inline como os demais do site.
-     Removê-lo elimina uma requisição cross-origin na frente da 1ª pintura. -->
-<link rel="stylesheet" href="css/style.css?v=1009">
-<!-- AUD-05 (05/12/2026 — delays): css/admin.css (33KB) é EXCLUSIVO do painel
-     e era render-blocking para 100% dos visitantes. Agora é injetado dentro
-     de loadAdmin() (gatilho ?admin / Ctrl+Shift+A) — ver fim do <body>. -->
-<!-- AUD-06: Google Fonts deixou de ser render-blocking (media=print → all
-     após a carga). A 1ª pintura não espera mais a folha cross-origin. -->
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/admin.css">
 </head>
 <body>
 
@@ -125,6 +70,27 @@
         <span class="amz-logo-mark">♪</span>
         <span class="amz-logo-text">Joseph<em>Matthos</em></span>
       </a>
+
+      <nav class="amz-nav" aria-label="Navegação principal">
+        <a href="#" class="amz-nav-item amz-nav-item--active" aria-current="page">
+          <svg class="amz-nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" fill="currentColor"/>
+          </svg>
+          <span>Início</span>
+        </a>
+        <a href="#" id="navRadioLink" class="amz-nav-item" aria-label="Abrir Rádio Joseph Matthos">
+          <svg class="amz-nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.9 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z" fill="currentColor"/>
+          </svg>
+          <span>Rádio</span>
+        </a>
+        <a href="#" id="navPlansLink" class="amz-nav-item" data-action="open-plans">
+          <svg class="amz-nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" fill="currentColor"/>
+          </svg>
+          <span>Assinar</span>
+        </a>
+      </nav>
 
       <div class="amz-header-right">
         <div class="auth-area">
@@ -148,27 +114,27 @@
     <section class="artist-spotify" aria-labelledby="artistTitle">
       <div class="artist-banner" id="artistBanner">
         <div class="artist-banner-content">
-          
-          <!-- Avatar posicionado à esquerda -->
-          <div class="artist-avatar" id="artistAvatar"></div>
-
           <div class="artist-hero-left">
             <div class="artist-eyebrow">ARTISTA</div>
             <h1 class="artist-spotify-name" id="artistTitle">Joseph Matthos</h1>
             <p class="artist-tagline" id="heroSub">Seja um dos primeiros seguidores</p>
 
+            <!-- ═══════════ ÁREA DE ESTATÍSTICAS (VISÍVEL) ═══════════ -->
             <div class="artist-stats-row" style="display:flex; gap:1rem; margin-top:1rem; color:#b3b3b3; font-size:0.9rem;">
               <span><strong id="statFollowers" style="color:#fff;">0</strong> seguidores</span>
               <span>·</span>
               <span><strong id="statPlays" style="color:#fff;">0</strong> curtidas</span>
             </div>
             <span id="memberSince" style="margin-top:0.5rem; display:block; color:#888; font-size:0.8rem;">Membro desde: Jul '26</span>
+            <!-- ═══════════════════════════════════════════════════════ -->
 
             <div class="artist-actions">
               <div class="social-links" id="socialLinks"></div>
 
-              <!-- FLW-DEL (16/12/2026): botão "Seguir/SIGA" removido a pedido do
-                   artista — o destaque de curtir fica no botão de coração ao lado. -->
+              <button class="btn btn-follow" id="followBtn">
+                <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>
+                Reproduzir Músicas Semelhantes
+              </button>
 
               <button class="btn btn-icon-round" id="settingsBtn" aria-label="Curtir" title="Curtir">
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -187,41 +153,62 @@
             </div>
           </div>
 
+          <div class="artist-avatar" id="artistAvatar" style="display:none;"></div>
         </div>
       </div>
+
+      <div class="artist-tabs-bar">
+        <nav class="artist-tabs" role="tablist">
+          <button class="artist-tab" data-artist-tab="lancamentos" role="tab" aria-selected="false">Lançamentos</button>
+          <button class="artist-tab" data-artist-tab="mais-ouvidos" role="tab" aria-selected="false">Mais ouvidos</button>
+          <button class="artist-tab" data-artist-tab="discografia" role="tab" aria-selected="false">Discografia</button>
+        </nav>
+      </div>
     </section>
-    
-    <!-- ═══════════ LANÇAMENTOS (carrossel + navegação de discografia) ═══════════ -->
+
+    <!-- ═══════════ LANÇAMENTOS (carrossel) ═══════════ -->
     <section class="section-amz" id="secao-lancamentos" aria-labelledby="lancamentosTitle">
       <div class="section-spotify-header">
-        <h2 class="section-spotify-title" id="lancamentosTitle">Discografia</h2>
+        <h2 class="section-spotify-title" id="lancamentosTitle">Lançamentos</h2>
         <div class="section-amz-nav">
           <button class="amz-arrow" type="button" aria-label="Anterior" data-carousel-prev>‹</button>
           <button class="amz-arrow" type="button" aria-label="Próximo" data-carousel-next>›</button>
+          <a href="#discografia" class="section-spotify-link">VER TUDO</a>
         </div>
       </div>
-      <!-- NAV-01: navegação da discografia — busca por nome, ordenação A–Z/Z–A,
-           contador e botão "Ver todos" que abre a grade completa (37+ álbuns). -->
-      <div class="disco-toolbar" id="discoToolbar" hidden>
-        <div class="disco-search">
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input type="search" id="discoSearch" placeholder="Buscar álbum por nome…" aria-label="Buscar álbum na discografia" autocomplete="off" spellcheck="false">
-          <button type="button" class="disco-search-clear" id="discoSearchClear" aria-label="Limpar busca" hidden>&times;</button>
-        </div>
-        <div class="disco-chips" role="group" aria-label="Ordenar discografia">
-          <button type="button" class="disco-chip is-active" data-disco-sort="recentes" aria-pressed="true">Recentes</button>
-          <button type="button" class="disco-chip" data-disco-sort="az" aria-pressed="false">A–Z</button>
-          <button type="button" class="disco-chip" data-disco-sort="za" aria-pressed="false">Z–A</button>
-        </div>
-        <span class="disco-count" id="discoCount" aria-live="polite"></span>
-        <button type="button" class="disco-toggle" id="discoToggle" aria-pressed="false" title="Alternar entre carrossel e grade completa">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
-          <span data-disco-toggle-label>Ver todos</span>
-        </button>
-      </div>
-      <div class="disco-empty" id="discoEmpty" hidden></div>
       <div class="amz-grid" id="gridLancamentos"></div>
     </section>
+
+    <!-- ═══════════ ÁLBUNS MAIS OUVIDOS (carrossel) ═══════════ -->
+    <section class="section-amz" id="secao-mais-ouvidos" aria-labelledby="albunsRecentesTitle">
+      <div class="section-spotify-header">
+        <h2 class="section-spotify-title" id="albunsRecentesTitle">Álbuns mais ouvidos</h2>
+        <div class="section-amz-nav">
+          <button class="amz-arrow" type="button" aria-label="Anterior" data-carousel-prev>‹</button>
+          <button class="amz-arrow" type="button" aria-label="Próximo" data-carousel-next>›</button>
+          <a href="#discografia" class="section-spotify-link">VER TUDO</a>
+        </div>
+      </div>
+      <div class="amz-grid" id="gridAlbunsRecentes"></div>
+    </section>
+
+    <!-- ═══════════ DISCOGRAFIA (GRADE) ═══════════ -->
+    <section id="discografia" aria-labelledby="discoTitle" class="section-amz-discografia">
+      <div class="amz-discografia-wrap">
+        <div class="section-spotify-header">
+          <h2 class="section-spotify-title" id="discoTitle">Discografia</h2>
+        </div>
+        <p class="section-sub" id="discoSub">Explore os álbuns. Visitantes ouvem prévias de 30s. Assinantes Premium têm acesso completo + downloads.</p>
+
+        <div id="discographyContainer"></div>
+
+        <div id="playlistsPanel" style="display:none" aria-hidden="true">
+          <div id="playlistsGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="gridPrincipais" style="display:none" aria-hidden="true"></div>
 
     <!-- ═══════════ SOBRE ═══════════ -->
     <section id="sobre" aria-labelledby="sobreTitle">
@@ -512,39 +499,35 @@
   </div>
 
   <div id="adminDashboard" class="admin-layout" style="display:none;">
-    <div class="admin-drawer-backdrop" id="adminDrawerBackdrop" aria-hidden="true"></div>
     <aside class="admin-sidebar">
-      <div class="brand admin-brand-row"><div><h2>Painel</h2><p>Joseph Matthos</p></div><button type="button" class="admin-menu-close" id="adminMenuClose" aria-label="Fechar menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
-      <nav class="admin-nav" id="adminSidebarNav" aria-label="Navegação do painel">
-        <button class="active" data-tab="dashboard"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg></span> Dashboard</button>
-        <button data-tab="geral"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> Geral</button>
-        <button data-tab="hero"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></svg></span> Hero</button>
-        <button data-tab="sobre"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span> Sobre</button>
-        <button data-tab="filosofia"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span> Filosofia</button>
-        <button data-tab="discografia"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg></span> Discografia</button>
-        <button data-tab="playlists"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span> Playlists</button>
-        <button data-tab="vendas"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span> Vendas</button>
-        <button data-tab="planos"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></span> Planos</button>
-        <button data-tab="contato"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span> Contato</button>
-        <button data-tab="usuarios"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Usuários</button>
-        <button data-tab="aparencia"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.86 8.62a8 8 0 1 1-11.72 0z"/></svg></span> Aparência</button>
-        <button data-tab="backup"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg></span> Backup</button>
+      <div class="brand"><h2>Painel</h2><p>Joseph Matthos</p></div>
+      <nav class="admin-nav" aria-label="Navegação do painel">
+        <button class="active" data-tab="dashboard"><span class="ico">📊</span> Dashboard</button>
+        <button data-tab="geral"><span class="ico">⚙️</span> Geral</button>
+        <button data-tab="hero"><span class="ico">🎬</span> Hero</button>
+        <button data-tab="sobre"><span class="ico">👤</span> Sobre</button>
+        <button data-tab="filosofia"><span class="ico">💭</span> Filosofia</button>
+        <button data-tab="discografia"><span class="ico">💿</span> Discografia</button>
+        <button data-tab="playlists"><span class="ico">🎵</span> Playlists</button>
+        <button data-tab="vendas"><span class="ico">💰</span> Vendas</button>
+        <button data-tab="planos"><span class="ico">💳</span> Planos</button>
+        <button data-tab="contato"><span class="ico">📞</span> Contato</button>
+        <button data-tab="usuarios"><span class="ico">👥</span> Usuários</button>
+        <button data-tab="aparencia"><span class="ico">🎨</span> Aparência</button>
+        <button data-tab="backup"><span class="ico">💾</span> Backup</button>
       </nav>
       <div style="padding:1.5rem;margin-top:1rem;border-top:1px solid var(--border);">
-        <button class="btn btn-outline btn-sm btn-block" id="adminViewSite"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span> Ver site</button>
+        <button class="btn btn-outline btn-sm btn-block" id="adminViewSite">👁 Ver site</button>
         <button class="btn btn-ghost btn-sm btn-block" id="adminLogout" style="margin-top:0.5rem;">Sair</button>
       </div>
     </aside>
 
     <main class="admin-main">
       <div class="admin-topbar">
-        <div class="admin-topbar-left">
-          <button type="button" class="admin-menu-toggle" id="adminMenuToggle" aria-label="Abrir menu" aria-expanded="false" aria-controls="adminSidebarNav"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-          <h1 id="adminTabTitle">Dashboard</h1>
-        </div>
+        <h1 id="adminTabTitle">Dashboard</h1>
         <div class="actions">
-          <button class="btn btn-outline btn-sm" id="adminResetBtn"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></span> Restaurar padrão</button>
-          <button class="btn btn-primary btn-sm" id="adminSaveBtn"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></span> Salvar alterações</button>
+          <button class="btn btn-outline btn-sm" id="adminResetBtn">↺ Restaurar padrão</button>
+          <button class="btn btn-primary btn-sm" id="adminSaveBtn">💾 Salvar alterações</button>
         </div>
       </div>
 
@@ -612,7 +595,7 @@
 
       <div class="admin-section" id="tab-filosofia">
         <div class="admin-card">
-          <h3>Filosofia <button class="btn btn-outline btn-sm" id="addFraseBtn" style="float:right;"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span> Frase</button></h3>
+          <h3>Filosofia <button class="btn btn-outline btn-sm" id="addFraseBtn" style="float:right;">+ Frase</button></h3>
           <div id="frasesEditor"></div>
         </div>
       </div>
@@ -634,10 +617,8 @@
 
       <div class="admin-section" id="tab-vendas">
         <div class="admin-card">
-          <h3>Vendas <button class="btn btn-outline btn-sm" id="salesRefresh" style="float:right;"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span> Atualizar</button></h3>
-          <div id="salesStats" class="stats-grid"></div>
-          <div class="hint" id="salesCount" style="margin:.5rem 0;"></div>
-          <div id="salesTable"></div>
+          <h3>Vendas <button class="btn btn-outline btn-sm" id="salesRefresh" style="float:right;">↻ Atualizar</button></h3>
+          <div id="salesContent"></div>
         </div>
       </div>
 
@@ -650,19 +631,18 @@
 
       <div class="admin-section" id="tab-contato">
         <div class="admin-card">
-          <h3>Contato <button class="btn btn-outline btn-sm" id="addSocialBtn" style="float:right;"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span> Rede social</button></h3>
+          <h3>Contato <button class="btn btn-outline btn-sm" id="addSocialBtn" style="float:right;">+ Rede social</button></h3>
           <div class="form-group"><label>Título</label><input type="text" data-content="contato.title"></div>
           <div class="form-group"><label>Subtítulo</label><input type="text" data-content="contato.subtitle"></div>
           <div class="form-group"><label>Heading</label><input type="text" data-content="contato.heading"></div>
           <div class="form-group"><label>Descrição</label><input type="text" data-content="contato.description"></div>
-          <div id="socialEditor"></div>
+          <div id="socialsEditor"></div>
         </div>
       </div>
 
       <div class="admin-section" id="tab-usuarios">
         <div class="admin-card">
-          <h3>Usuários <button class="btn btn-outline btn-sm" id="usersRefresh" style="float:right;"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span> Atualizar</button></h3>
-          <div class="hint" id="usersCount" style="margin:.25rem 0 .75rem;"></div>
+          <h3>Usuários <button class="btn btn-outline btn-sm" id="usersRefresh" style="float:right;">↻ Atualizar</button></h3>
           <div id="usersTable"></div>
         </div>
       </div>
@@ -684,11 +664,11 @@
       <div class="admin-section" id="tab-backup">
         <div class="admin-card">
           <h3>Backup</h3>
-          <p class="hint">Exporte ou importe o conteúdo editorial do site (site_content). Catálogo, usuários, pagamentos e mídia têm backup separado — veja o mapa abaixo.</p>
+          <p class="hint">Exporte ou importe todo o conteúdo do site.</p>
           <div id="backupInfo"></div>
-          <div class="backup-buttons" style="display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" id="exportBtn"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span> Exportar JSON</button>
-            <label class="btn btn-outline btn-sm" for="importFile"><span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span> Importar JSON</label>
+          <div style="display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="exportBtn">⬇ Exportar JSON</button>
+            <label class="btn btn-outline btn-sm" for="importFile">⬆ Importar JSON</label>
             <input type="file" id="importFile" accept="application/json" hidden>
           </div>
         </div>
@@ -697,63 +677,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite">
-  <span id="toastIcon" aria-hidden="true">✦</span>
-  <span id="toastMsg"></span>
-  <span class="toast-actions" id="toastActions"></span>
-  <button type="button" class="toast-close" id="toastClose" aria-label="Fechar notificação">×</button>
-</div>
-
-<script type="module" src="js/site.js?v=1015"></script>
-<!-- AUDIT 06/12/2026: registro do Service Worker — o sw.js existia desde
-     sempre, mas NUNCA era registrado: offline, cache de assets e o fallback
-     de imagem/erro não funcionavam. Idempotente; ignora localhost. -->
-<script>
-  (function () {
-    if (!('serviceWorker' in navigator)) return;
-    var host = location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return;
-    if (location.protocol !== 'https:') return;
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function (e) {
-        console.warn('[sw] registro falhou (site segue funcionando sem cache):', e && e.message);
-      });
-    });
-  })();
-</script>
-<!-- PERF (04/12/2026 — "delays no site"): o bundle do painel admin (~400KB
-     de JS entre módulos) era baixado e parseado por TODO visitante. Agora o
-     módulo só é importado sob demanda: ?admin na URL ou Ctrl+Shift+A
-     (mesmo gatilho do initAdminShortcuts). Visitantes comuns não pagam esse custo. -->
-<script>
-  (function () {
-    var loaded = false;
-    var loadAdmin = function () {
-      if (loaded) return;
-      loaded = true;
-      // AUD-05: o CSS do painel entra só na ativação do painel.
-      if (!document.querySelector('link[data-admin-css]')) {
-        var l = document.createElement('link');
-        l.rel = 'stylesheet';
-        l.href = 'css/admin.css?v=1013';
-        l.setAttribute('data-admin-css', '1');
-        document.head.appendChild(l);
-      }
-      import('./js/admin/index.js').catch(function (e) {
-        loaded = false;
-        console.error('[admin] falha ao carregar painel:', e);
-      });
-    };
-    try {
-      if (new URLSearchParams(window.location.search).has('admin')) { loadAdmin(); return; }
-    } catch {}
-    window.addEventListener('keydown', function (ev) {
-      if (ev.ctrlKey && ev.shiftKey && (ev.code === 'KeyA' || ev.key === 'a' || ev.key === 'A')) {
-        ev.preventDefault();
-        loadAdmin();
-      }
-    });
-  })();
-</script>
+<script type="module" src="js/site.js?v=1001"></script>
+<script type="module" src="js/admin/index.js"></script>
 </body>
 </html>

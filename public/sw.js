@@ -6,7 +6,7 @@
    - JS do admin: network-first (NUNCA cacheado)
    - API: NUNCA cacheada (incluindo /api/stream)
    - Range requests (áudio): passam direto, sem interceptação
-   - Cross-origin (Cloudflare CDN / R2): passam direto
+   - Cross-origin (Cloudflare CDN / Backblaze B2): passam direto
    - Imagens: fallback para placeholder SVG em caso de falha
 
    ⚠️  Ao fazer deploy de mudanças nos assets, bumpe CACHE_VERSION
@@ -23,7 +23,7 @@
        3. req.headers.get('range')
    ============================================================ */
 
-const CACHE_VERSION = 'jm-v43'; // BUMP (HAB-01 + FLW-DEL, 16/12/2026): devolve os cabeçalhos das abas Álbuns/Músicas/Letra do player (pílula dourada, mesma linguagem do selo da rádio; a aba Letra mostra o título da faixa) e remove o botão "Seguir/SIGA" do site a pedido do artista. O mini-player do player volta a renderizar no formato estabelecido (barra fixa full-width, capa, anel de progresso e o joinha de curtir) — os pacotes anteriores (jm-v40/v41) esbarraram no player.css velho do repositório e o jm-v42 já o substituiu; este bump garante o flush final em todos os aparelhos. Mexe em player.html (css ?v=47, player.js ?v=48), css/player.css (bloco HAB-01), js/player.js, index.html (site.js ?v=1015), js/site.js, politica-privacidade.html. O fetch de assets usa ignoreSearch:true, então sem este bump o navegador continuaria com os assets antigos em cache.
+const CACHE_VERSION = 'jm-v24'; // <-- BUMPEI A VERSÃO PARA FORÇAR ATUALIZAÇÃO
 
 // ─────────────────────────────────────────────────────────────
 // Precache — assets estáticos do site público
@@ -40,13 +40,9 @@ const CACHE_STATIC = [
   '/css/style.css',
 
   // JS — site público
-  // AUDIT-CONS 06/12/2026: site.js faz import estático de radio.js e
-  // radio-queue.js — offline sem eles = site quebrado. Entram no precache.
   '/js/utils.js',
   '/js/config.js',
   '/js/site.js',
-  '/js/radio.js',
-  '/js/radio-queue.js',
 
   // Imagens padrão (fallback de layout)
   '/assets/img/tema.webp',
@@ -118,7 +114,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, MP)
+  // 2) Guarda: NUNCA intercepta cross-origin (Cloudflare, B2, MP)
   //    O áudio vem de cdn.josephmatthos.com.br — o SW nem vê.
   if (url.origin !== self.location.origin) return;
 
@@ -159,11 +155,8 @@ async function handleNavigation(req) {
 
     return res;
   } catch {
-    // M-4 (auditoria 03/12/2026): ignoreSearch — o HTML pede "js/site.js?v=1002"
-    // e o precache guarda "/js/site.js"; sem ignoreSearch o match falhava e o
-    // modo offline quebrava. Mesma chave para o fallback de navegação.
     const cached =
-      (await caches.match(req, { ignoreSearch: true })) ||
+      (await caches.match(req)) ||
       (await caches.match('/offline.html'));
 
     if (cached) return cached;
@@ -190,9 +183,7 @@ async function handleAdminAsset(req) {
 }
 
 async function handleAsset(req) {
-  // M-4: ignoreSearch faz "/js/site.js?v=1002" casar com o precache
-  // "/js/site.js" (assets estáticos do próprio domínio — seguro).
-  const cached = await caches.match(req, { ignoreSearch: true });
+  const cached = await caches.match(req);
 
   if (cached) {
     if (navigator.onLine) {
