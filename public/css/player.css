@@ -1762,3 +1762,177 @@ body.player-page [role="slider"]:focus-visible {
     font-size: .7rem;
   }
 }
+
+
+/* ═══════════════════════════════════════════════════════════
+   MINI-PLAYER BARRA (estilo painel administrativo — imagem 1)
+   Substitui o mini-player retrátil antigo.
+   ═══════════════════════════════════════════════════════════ */
+
+.mini-player--bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(64px + var(--safe-bottom));
+  background: #101013;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1rem;
+  z-index: 9999;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, .45);
+}
+
+/* ─── Esquerda: capa + título/artista ─── */
+.mini-bar-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .75rem;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.mini-bar-left .mini-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  background: #333 center/cover no-repeat;
+  flex-shrink: 0;
+}
+.mini-bar-left .mini-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.mini-bar-left .mini-title {
+  font-size: .85rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+.mini-bar-left .mini-artist {
+  font-size: .72rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+/* ─── Centro: prev / play / next ─── */
+.mini-bar-center {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .5rem;
+  flex-shrink: 0;
+}
+.mini-bar-ctrl {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: color .15s, background .15s, transform .15s;
+  padding: 0;
+}
+.mini-bar-ctrl:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .08);
+}
+.mini-bar-ctrl:active {
+  transform: scale(.95);
+}
+.mini-bar-play {
+  background: var(--gold);
+  color: #0b0a0c;
+  border: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .15s, transform .15s;
+  padding: 0;
+}
+.mini-bar-play:hover {
+  background: var(--gold-soft);
+  transform: scale(1.05);
+}
+
+/* ─── Direita: prévia, tempo, menu, volume, fechar ─── */
+.mini-bar-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem;
+  flex: 1 1 0;
+}
+.mini-preview-badge {
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--gold);
+  border: 1px solid rgba(212, 175, 55, .45);
+  border-radius: 999px;
+  padding: .15rem .5rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mini-time {
+  font-size: .75rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mini-volume-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .4rem;
+  flex-shrink: 0;
+}
+.mini-volume-bar {
+  width: 90px;
+  height: 4px;
+  background: rgba(255, 255, 255, .2);
+  border-radius: 4px;
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+}
+.mini-volume-fill {
+  height: 100%;
+  width: 80%;
+  background: var(--gold);
+  border-radius: 4px;
+  transition: width .1s linear;
+}
+
+/* ─── Responsivo: esconde volume/tempo/badge no celular ─── */
+@media (max-width: 768px) {
+  .mini-volume-wrap,
+  .mini-time,
+  .mini-preview-badge { display: none; }
+  .mini-bar-left { flex: 1 1 auto; }
+  .mini-bar-center { margin: 0 auto; }
+  .mini-bar-right { flex: 0 0 auto; }
+}
