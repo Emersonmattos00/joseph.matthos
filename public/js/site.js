@@ -858,14 +858,14 @@ function renderArtistHero() {
       const isLiked = localStorage.getItem('jm_liked_artist') === '1';
       const newState = !isLiked;
       localStorage.setItem('jm_liked_artist', newState ? '1' : '0');
-
+      
       settingsBtn.classList.toggle('liked', newState);
       settingsBtn.style.color = newState ? '#e63946' : '';
-
+      
       renderArtistStats();
       toast(newState ? 'Você curtiu Joseph Matthos!' : 'Curtida removida.', '❤️');
     });
-
+    
     if (localStorage.getItem('jm_liked_artist') === '1') {
       settingsBtn.classList.add('liked');
       settingsBtn.style.color = '#e63946';
@@ -2304,6 +2304,26 @@ function setupSiteMediaSessionHandlers() {
    ['stop', () => { if (audio) audio.pause(); }]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
 }
+
+// BG-01 (16/12/2026 — "continuar tocando com a tela apagada"): o áudio do
+// site segue tocando com a tela em descanso (elemento <audio> + MediaSession
+// NB-02 já ativo; a notificação mostra título, artista, capa e barra
+// arrastável). Refino: quando o sistema dorme a aba e ela volta, o Chrome
+// pode ter descartado a notificação. Ao ficar visível de novo, reafirma
+// metadata + estado + posição — sem pausar nem recomeçar nada.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!siteMediaSessionAvailable()) return;
+  if (currentTrackIdentity) {
+    try {
+      const bgAlbum = findAlbum(currentTrackIdentity.albumId);
+      const bgTrack = bgAlbum && Array.isArray(bgAlbum.tracks)
+        ? bgAlbum.tracks[currentTrackIdentity.trackIndex] : null;
+      if (bgTrack) updateSiteMediaSession(bgTrack, bgAlbum);
+    } catch (e) { /* noop */ }
+  }
+  try { syncSiteMediaSessionState(); } catch (e) { /* noop */ }
+});
 
 // ─── Rádio: modal funcional (auditoria 28/11/2026) ────────────
 // O navRadioLink chamava openRadioModal() direto: o #radioModal

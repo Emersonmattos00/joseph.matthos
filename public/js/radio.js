@@ -16,6 +16,10 @@
    R-06 (P2): _radioOpening é resetado em pageshow (bfcache) e
        antes da navegação no modo legado — botão não morre após
        voltar por Back.
+   R-07 (P1, 06/12/2026 — "rádio toca prévias para premium"): a
+       fila só aceita faixas com áudio completo (hasFullAudio ===
+       true, projetado pelo /api/public). Faixa sem áudio completo
+       só teria prévia para entregar — mesmo com assinatura ativa.
    API pública preservada: initRadio, openRadioModal,
    onRadioTrackEnded, syncRadioOnTrackChange, isRadioActive,
    resetRadio. Dependências opcionais aceitas: setQueue,
@@ -258,8 +262,37 @@ export function openRadioModal(options = {}) {
       return false;
     }
 
+    // R-07 (06/12/2026 — "rádio toca prévias para premium") + v3 (deploy
+    // parcial): a fila só aceita faixa com áudio completo. Faixa sem áudio
+    // completo no servidor tem apenas prévia para entregar — mesmo com
+    // assinatura ativa.
+    // RAD-03 (16/12/2026 — "rádio somente com os áudios da pasta premium/
+    // do R2"): SEM flag nenhuma no catálogo NÃO se enfileira mais tudo às
+    // cegas — sem a flag o front não tem como garantir que só áudio da
+    // pasta premium/ será tocado → fila vazia (fail-closed). A fila real
+    // vem de /api/public?radio=1 (server-side, já filtrada premium/); aqui
+    // é a validação/persistência antes da navegação para o player.
+    const anyFlag = allTracks.some(
+      track => typeof track.hasFullAudio === 'boolean'
+    );
+
+    const fullAudioTracks = anyFlag
+      ? allTracks.filter(track => track.hasFullAudio === true)
+      : [];
+
+    if (!fullAudioTracks.length) {
+      notify(
+        anyFlag
+          ? 'Nenhuma faixa com áudio completo disponível para a rádio.'
+          : 'Rádio indisponível neste momento — o catálogo não sinalizou o áudio premium. Tente novamente em instantes.'
+      );
+
+      _radioOpening = false;
+      return false;
+    }
+
     // Normaliza e elimina faixas inválidas.
-    const validTracks = allTracks
+    const validTracks = fullAudioTracks
       .map(normalizeTrack)
       .filter(Boolean);
 

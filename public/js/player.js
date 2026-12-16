@@ -1,9 +1,5 @@
-// js/player.js — v34.1 (LYR-01 + STREAM-FIX + RÁDIO-PREVIEW-BLOCK)
+// js/player.js — v33.6 (Curtida apenas no miniplayer)
 'use strict';
-
-// PMP-01: a pílula amp-* é montada por este módulo irmão — vista do motor,
-// sem <audio> próprio (o player troca o elemento a cada faixa).
-import { initPublicMiniPlayer } from './miniplayer.js';
 
 const DEFAULT_COVER = '/assets/img/tema.webp';
 const MAX_SHUFFLE_HISTORY = 50;
@@ -84,6 +80,9 @@ function showToast(msg) {
     setTimeout(() => { t.classList.remove('visible'); setTimeout(() => t.remove(), 300); }, 2500);
   } catch (e) { console.warn('[player] Falha ao exibir toast:', e); }
 }
+function getLikeState(k) { try { return localStorage.getItem(k) === '1'; } catch { return false; } }
+function setLikeState(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); return true; } catch { return false; } }
+
 class AlbumError extends Error {
   constructor(msg, reason) { super(msg); this.name = 'AlbumError'; this.reason = reason; }
 }
@@ -181,9 +180,14 @@ const els = {
   fullscreenBtn: document.getElementById('fullscreenBtn'),
   shuffleBtn: document.getElementById('shuffleBtn'),
   repeatBtn: document.getElementById('repeatBtn'),
-  // PMP-01: a pílula (#miniPlayer) é montada por js/miniplayer.js após o boot —
-  // getter evita snapshot null feito antes da montagem.
-  get miniPlayer() { return document.getElementById('miniPlayer'); },
+  miniPlayer: document.getElementById('miniPlayer'),
+  miniCover: document.getElementById('miniCover'),
+  miniTitle: document.getElementById('miniTitle'),
+  miniArtist: document.getElementById('miniArtist'),
+  miniPlayBtn: document.getElementById('miniPlayBtn'),
+  miniNextBtn: document.getElementById('miniNextBtn'),
+  miniPrevBtn: document.getElementById('miniPrevBtn'),
+  miniOpenBtn: document.getElementById('miniOpenBtn'),
   playlistsContainer: document.getElementById('playlistsContainer')
 };
 
@@ -347,14 +351,27 @@ function setCatalogLoading(loading) {
   }
 }
 
+// ─── Sincronização de Curtida (Agora apenas no miniplayer) ───
+function syncLikeUI(trackId, isLiked) {
+  const miniLikeBtn = document.getElementById('miniLikeBtn');
+  if (miniLikeBtn && currentTrackId === String(trackId)) {
+    miniLikeBtn.classList.toggle('active', isLiked);
+    miniLikeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+  }
+}
+
 // ─── Limpeza completa da UI ───
 function clearPlayerUI() {
   try { if (els.title) els.title.textContent = 'Nenhuma faixa selecionada'; } catch (e) { console.warn(e); }
   try { if (els.artist) els.artist.textContent = ''; } catch (e) { console.warn(e); }
   try { if (els.cover) els.cover.src = DEFAULT_COVER; } catch (e) { console.warn(e); }
   try { if (els.container) els.container.style.setProperty('--player-bg', `url('${DEFAULT_COVER}')`); } catch (e) { console.warn(e); }
+  try { if (els.miniCover) els.miniCover.style.backgroundImage = `url('${DEFAULT_COVER}')`; } catch (e) { console.warn(e); }
+  try { if (els.miniTitle) els.miniTitle.textContent = ''; } catch (e) { console.warn(e); }
+  try { if (els.miniArtist) els.miniArtist.textContent = ''; } catch (e) { console.warn(e); }
   try {
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   } catch (e) { console.warn(e); }
   try { resetProgressUI(); } catch (e) { console.warn(e); }
   try { const lc = document.getElementById('lyricsContent'); if (lc) lc.innerHTML = '<p class="lyrics-empty">Nenhuma letra sincronizada.</p>'; } catch (e) { console.warn(e); } // LYR-01
@@ -404,6 +421,7 @@ async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerTo
   if (snapshot.wasPaused) {
     try {
       if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+      if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     } catch {}
     return { restored: true, playbackStarted: false };
   }
@@ -433,12 +451,10 @@ function updateTabState(activeTab) {
   if (!name) return;
   tabs.forEach(t => { const on = t === activeTab; t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1; });
   tabContents.forEach(c => { const on = c.id === `tab-${name}`; c.classList.toggle('active', on); c.hidden = !on; });
-  // PMP-01: 'block' (pílula do painel) — 'flex' quebrava o layout da .amp-main
-  if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'block' : 'none';
+  if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'flex' : 'none';
   if (name === 'albums') renderAlbumsTab();
   if (name === 'playlists') renderPlaylistsTab();
   if (name === 'radio') renderRadioTab();
-  if (name === 'lyrics') { try { renderLyrics(currentTrackMeta); } catch (e) { console.warn('[lyrics]', e); } } // LYR-01
 }
 tabs.forEach(t => t.addEventListener('click', () => updateTabState(t)));
 function switchTab(name) { const b = document.querySelector(`.mobile-tab[data-tab="${name}"]`); if (b) updateTabState(b); }
@@ -465,25 +481,6 @@ async function renderAlbumsTab() {
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
     if (!data.ok || !Array.isArray(data.albums)) throw new Error('Falha.');
-
-    // Cabeçalho com contagem dinâmica (álbuns + músicas)
-    const albumsCount = data.albums.length;
-    const tracksCount = data.albums.reduce(
-      (sum, a) => sum + (Array.isArray(a.tracks) ? a.tracks.length : 0),
-      0
-    );
-    const albumWord = albumsCount === 1 ? 'álbum' : 'álbuns';
-    const trackWord = tracksCount === 1 ? 'música' : 'músicas';
-    const headerEl = document.getElementById('albumsHeader');
-    if (headerEl) {
-      headerEl.innerHTML =
-        `<strong>Joseph Matthos</strong>` +
-        `<span class="albums-sep">—</span>` +
-        `<span class="albums-count">${albumsCount}</span> ${albumWord}` +
-        `<span class="albums-sep">,</span>` +
-        `<span class="albums-count">${tracksCount}</span> ${trackWord}`;
-    }
-
     container.innerHTML = '';
     data.albums.forEach(album => {
       if (!album || !normalizeTrackId(album.id)) return;
@@ -851,8 +848,20 @@ function setupMediaSessionHandlers() {
        updatePositionState();
      }
    }],
-   ['stop', () => requestPause()]
+   ['stop', () => requestPause()],
+   // MS-02: ❤️ da notificação (quando o Chrome expõe as ações de like)
+   // curtir/descurtir a faixa atual usando a mesma mecânica do botão.
+   ['likethumbsup', () => toggleLikeCurrent(true)],
+   ['likethumbsdown', () => toggleLikeCurrent(false)]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
+}
+// Like pela notificação: mesma mecânica do botão de curtir (jm_like_<id>).
+function toggleLikeCurrent(force) {
+  if (!currentTrackId) return;
+  const key = `jm_like_${currentTrackId}`;
+  const lk = getLikeState(key);
+  const next = typeof force === 'boolean' ? force : !lk;
+  if (setLikeState(key, next)) { syncLikeUI(currentTrackId, next); }
 }
 
 // MS-01: espelha a posição real do áudio para a notificação do sistema
@@ -875,6 +884,22 @@ function syncMediaSessionState() {
   updatePositionState();
 }
 
+// BG-01 (16/12/2026 — "continuar tocando com a tela apagada"): o áudio
+// (elemento <audio> + MediaSession já implementado no MS-01) segue tocando
+// com a tela em descanso e os controles ficam na notificação/tela de
+// bloqueio. Refino: quando o sistema dorme a aba e ela volta, o Chrome
+// pode ter descartado a notificação (metadata/estado antigos). Ao ficar
+// visível de novo, reafirma metadata + estado + posição — sem pausar,
+// sem recomeçar e sem tocar o elemento de áudio.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!('mediaSession' in navigator)) return;
+  if (currentTrackMeta) {
+    try { updateMediaSessionMetadata(currentTrackMeta); } catch (e) { /* noop */ }
+  }
+  try { syncMediaSessionState(); } catch (e) { /* noop */ }
+});
+
 // ─── UI UPDATERS ───
 // P-06 (auditoria 04/12/2026): estado de erro persistente do player.
 // Antes, uma falha na preparação (áudio ausente, rede, álbum) deixava a UI
@@ -892,25 +917,26 @@ function showPlayerLoadError(err) {
     els.artist.textContent = 'Falha ao carregar o áudio — tente novamente ou escolha outra faixa.';
   }
   if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+  if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   try { resetProgressUI(); } catch (e) { /* noop */ }
+  if (els.miniTitle) els.miniTitle.textContent = meta && meta.title ? meta.title : '—';
+  if (els.miniArtist) els.miniArtist.textContent = 'Falha ao carregar';
 }
 
-// ─── UI UPDATERS ───
 function updatePlayerUI(meta) {
   if (!meta) return;
+  // MS-02 (06/12/2026): a aba do navegador e a notificação mostram
+  // "Faixa — Joseph Matthos" em vez do estático "Tocando — Joseph Matthos".
+  document.title = `${meta.title || 'Faixa'} — Joseph Matthos`;
   const c = normalizeCoverUrl(meta.coverUrl);
   if (els.title) els.title.textContent = meta.title;
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
   if (els.cover) els.cover.src = c;
   if (els.container) els.container.style.setProperty('--player-bg', `url('${c}')`);
-
-  // Título da aba do navegador: nome da música
-  try {
-    document.title = meta.title
-      ? `${meta.title} — Joseph Matthos`
-      : 'Joseph Matthos';
-  } catch (e) { console.warn('[player] document.title:', e); }
-
+  if (els.miniCover) els.miniCover.style.backgroundImage = `url('${c}')`;
+  if (els.miniTitle) els.miniTitle.textContent = meta.title;
+  if (els.miniArtist) els.miniArtist.textContent = meta.artist || 'Joseph Matthos';
+  // Espelho na aba Rádio (mesma faixa, cara de player).
   const radioCoverEl = document.getElementById('radioCover');
   if (radioCoverEl) radioCoverEl.src = c;
   const radioTitleEl = document.getElementById('radioTitle');
@@ -919,9 +945,19 @@ function updatePlayerUI(meta) {
   if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
     ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
     : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
+  
+  // Atualiza o coração no miniplayer
+  const lk = getLikeState(`jm_like_${meta.id}`);
+  syncLikeUI(meta.id, lk);
 
+  const miniMuteBtn = document.getElementById('miniMuteBtn');
+  if (miniMuteBtn) {
+    const isMuted = currentAudio ? currentAudio.muted : false;
+    miniMuteBtn.innerHTML = isMuted
+      ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
+  }
   updateMediaSessionMetadata(meta);
-  try { renderLyrics(meta); } catch (e) { console.warn('[lyrics]', e); }
 }
 function resetProgressUI() {
   if (els.progressFill) els.progressFill.style.width = '0%';
@@ -929,6 +965,8 @@ function resetProgressUI() {
   if (els.duration) els.duration.textContent = '0:00';
   const mainRing = document.getElementById('progressRingCircle');
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c; }
+  const miniRing = document.getElementById('miniProgressRingCircle');
+  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c; }
   const radioFill = document.getElementById('radioProgressFill');
   if (radioFill) radioFill.style.width = '0%';
   const radioCur = document.getElementById('radioCurrentTime');
@@ -955,6 +993,8 @@ function updateProgressUI() {
   if (els.duration) els.duration.textContent = formatTime(d);
   const mainRing = document.getElementById('progressRingCircle');
   if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c - (percent * c); }
+  const miniRing = document.getElementById('miniProgressRingCircle');
+  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c - (percent * c); }
   // Espelho da aba Rádio.
   const radioFill = document.getElementById('radioProgressFill');
   if (radioFill) radioFill.style.width = `${percent * 100}%`;
@@ -999,24 +1039,7 @@ function attemptPlay(audioEl) {
 // ─── LYR-01: LETRA SINCRONIZADA ───
 function renderLyrics(meta) {
   const container = document.getElementById('lyricsContent');
-  const headerEl = document.getElementById('lyricsHeaderSong');
   if (!container) return;
-
-  if (headerEl) {
-    if (meta?.title) {
-      const title = esc(meta.title);
-      const artist = esc(meta.artist || 'Joseph Matthos');
-      const album = meta.albumTitle ? ` · ${esc(meta.albumTitle)}` : '';
-      headerEl.innerHTML =
-        `<div class="lyrics-song-title">${title}</div>` +
-        `<div class="lyrics-song-artist">${artist}${album}</div>`;
-      headerEl.style.display = '';
-    } else {
-      headerEl.innerHTML = '';
-      headerEl.style.display = 'none';
-    }
-  }
-
   const lyrics = Array.isArray(meta?.lyrics) ? meta.lyrics : [];
   if (!lyrics.length) {
     container.innerHTML = '<p class="lyrics-empty">Nenhuma letra cadastrada.</p>';
@@ -1057,6 +1080,7 @@ function attachPlaybackListeners(a) {
   a.addEventListener('play', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
+    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
     const radioPlayIcon = document.getElementById('radioPlayIcon');
     if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     clearInterval(updateInterval);
@@ -1066,6 +1090,7 @@ function attachPlaybackListeners(a) {
   a.addEventListener('pause', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const radioPlayIcon = document.getElementById('radioPlayIcon');
     if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     clearInterval(updateInterval);
@@ -1073,22 +1098,7 @@ function attachPlaybackListeners(a) {
     try { updateProgressUI(); } catch (e) { console.warn(e); }
     syncMediaSessionState(); // MS-01: notificação vira "pausado" + posição
   });
-  // RÁDIO-PREVIEW-BLOCK: no contexto rádio, duração <= 35s indica prévia
-  // (access_token expirado → /api/stream caiu em preview). Pausa e avisa.
-  a.addEventListener('loadedmetadata', () => {
-    if (a !== currentAudio) return;
-    const isRadio = currentPlaybackContext?.type === 'radio';
-    if (isRadio && Number.isFinite(a.duration) && a.duration > 0 && a.duration <= 35) {
-      try { a.pause(); } catch {}
-      showToast('Rádio disponível apenas para assinantes Premium.');
-      setRadioMode(false);
-      renderRadioTab('premium');
-      return;
-    }
-    if (els.duration) els.duration.textContent = formatTime(a.duration);
-    updateProgressUI();
-    updatePositionState();
-  });
+  a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); updatePositionState(); } });
   a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); try { syncLyricsHighlight(); } catch (e) { console.warn(e); } } }); // MS-01 + LYR-01
   a.addEventListener('ratechange', () => { if (a === currentAudio) updatePositionState(); }); // MS-01
   a.addEventListener('timeupdate', () => { // LYR-01: mantém a letra sincronizada com a reprodução
@@ -1097,7 +1107,7 @@ function attachPlaybackListeners(a) {
   });
   a.addEventListener('ended', () => { if (a === currentAudio) window.playerNext(true); });
   a.addEventListener('waiting', () => { if (a === currentAudio) setBuffering(true); });
-  a.addEventListener('playing', () => { if (a === currentAudio) setBuffering(false); });
+  a.addEventListener('playing', () => { if (a === currentAudio) { setBuffering(false); radioSkipStreak = 0; } });
   a.addEventListener('canplay', () => { if (a === currentAudio) setBuffering(false); });
   a.addEventListener('stalled', () => { if (a === currentAudio) { console.warn('[player] Stream stalled'); setBuffering(true); } });
   a.addEventListener('error', () => {
@@ -1105,9 +1115,32 @@ function attachPlaybackListeners(a) {
     const code = a.error?.code || 0;
     setBuffering(false);
     if (code === 2) { console.warn('[player] Erro de rede (transitório):', a.error); showToast('Conexão instável.'); return; }
+    // RAD-01 v3: na rádio, faixa sem áudio completo → stream responde 404 →
+    // o áudio dispara MEDIA_ERR_SRC_NOT_SUPPORTED. Pula para OUTRA faixa da
+    // própria rádio em vez de travar (nunca toca prévia). Sem mutar o
+    // contexto/shuffle — só escolhe outra origem e toca.
+    if (radioIsActive() && currentPlaybackContext?.type === 'radio' && Array.isArray(currentPlaybackContext.tracks) && currentPlaybackContext.tracks.length > 1) {
+      radioSkipStreak++;
+      const broken = String(currentTrackId || '');
+      const pool = currentPlaybackContext.tracks.filter(t => String(t.id) !== broken);
+      if (radioSkipStreak >= RADIO_MAX_SKIP_STREAK || !pool.length) {
+        setRadioMode(false);
+        radioTrackTotal = 0;
+        renderRadioTab('idle');
+        showToast('Rádio encerrada: muitas faixas sem áudio completo.');
+        return;
+      }
+      showToast('Faixa sem áudio completo — pulando…');
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick?.id) {
+        playTrack(String(pick.id), { contextHint: currentPlaybackContext, navigationToken: ++navigationRequestId });
+      }
+      return;
+    }
     console.warn(`[player] Erro de mídia (code=${code}):`, a.error);
     showToast('Falha na reprodução.');
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     clearInterval(updateInterval);
   });
 }
@@ -1201,27 +1234,8 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
 
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-    // STREAM-FIX: renova o access_token (TTL 15m) antes de pedir o áudio.
-    // Sem isso, o /api/stream cai em preview quando o JWT expira.
-    try {
-      const refreshRes = await fetch('/api/auth?action=refresh', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!refreshRes.ok) {
-        console.debug('[player] refresh falhou:', refreshRes.status);
-      }
-    } catch (e) {
-      console.warn('[player] falha ao renovar sessão:', e);
-    }
-
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
     createdAudio = new Audio();
     createdAudio.preload = 'auto';
-    // PMP-01: o miniplayer aplica volume/mudo salvos em cada novo <audio>
-    // (cada faixa cria um elemento novo — sem isto o volume reseta a 100%).
-    try { window.JMPlayerBridge?.applyAudioDefaults?.(createdAudio); } catch (e) { console.warn(e); }
 
     let failAudioReady = null;
     const audioReady = new Promise((resolve, reject) => {
@@ -1312,7 +1326,7 @@ async function commitTrack(prepared, autoplay, operationId, navigationToken, res
     // (ex.: rádio) — antes ele só era exibido ao trocar de aba.
     if (els.miniPlayer && currentTrackId) {
       const activeTab = document.querySelector('.mobile-tab.active')?.dataset.tab;
-      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'block' : 'none';
+      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'flex' : 'none';
     }
 
     if (!autoplay) {
@@ -1448,22 +1462,6 @@ async function playTrack(trackId, options = {}) {
 
 // ─── CONTROLES PÚBLICOS ───
 window.playerPlay = () => requestTogglePlay();
-
-// ─── PMP-01: ponte de estado para o miniplayer público (js/miniplayer.js) ───
-window.JMPlayerBridge = {
-  getAudio: () => currentAudio,
-  getMeta: () => currentTrackMeta,
-  getContext: () => currentPlaybackContext,
-  isShuffle: () => shuffleEnabled,
-  getRepeat: () => repeatMode,
-  getShuffleOrder: () => ({
-    history: shuffleHistory.slice(),
-    index: shuffleHistoryIndex,
-    queue: shuffleQueue.slice(),
-    version: shuffleQueueVersion
-  }),
-  applyAudioDefaults: null
-};
 
 window.tocarMusicaDaLista = async (id, mode = 'user') => {
   id = normalizeTrackId(id);
@@ -1607,11 +1605,19 @@ function syncShuffleRepeatButtons() {
 }
 
 // ─── RÁDIO (aba dedicada) ───
+// A rádio é um modo sobre o motor do player: o contexto de reprodução
+// passa a ser a discografia inteira com shuffle ligado e repeat 'all' —
+// a fila embaralhada recomeça sozinha e nunca para. Os controles da aba
+// espelham os da aba player (mesmo áudio, mesmos next/prev).
 const RADIO_ACTIVE_KEY = 'radio_active';
 let radioActive = false;
 let radioPlanCache = null; // 'premium' | 'free' | null
 let radioTrackTotal = 0;
 let radioStarting = false;
+// RAD-01 v3: sequência de faixas sem áudio completo puladas sem nenhuma
+// reprodução bem-sucedida entre elas — guarda contra fila inteira quebrada.
+let radioSkipStreak = 0;
+const RADIO_MAX_SKIP_STREAK = 10;
 
 function radioIsActive() {
   if (radioActive) return true;
@@ -1636,17 +1642,55 @@ function fetchRadioPlan() {
     .catch(() => null);
 }
 async function buildRadioTracks() {
+  // RAD-01 v3 (06/12/2026 — deploy parcial detectado em produção): 1ª fonte
+  // é o SERVIDOR — ?radio=1 devolve a fila já filtrada (só faixas com áudio
+  // completo). API velha não tem radioTracks e cai no catálogo abaixo; com
+  // isso o front novo nunca morre com "Nenhuma faixa" só porque o backend
+  // não foi publicado junto.
+  try {
+    const rr = await fetch('/api/public?radio=1');
+    if (rr.ok) {
+      const rj = await rr.json();
+      if (rj?.ok && Array.isArray(rj.radioTracks)) {
+        const covers = rj.covers || {};
+        return rj.radioTracks.map(t => ({
+          ...t,
+          coverUrl: normalizeCoverUrl(covers[t.albumId], '')
+        }));
+      }
+    }
+  } catch (e) {
+    console.warn('[radio] ?radio=1 indisponível — usando o catálogo:', e?.message);
+  }
   const ctrl = createCatalogRequest();
   const res = await fetch('/api/public', { signal: ctrl.signal });
   if (!res.ok) throw new Error('Não foi possível carregar a discografia.');
   const data = await res.json();
   if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
   const map = new Map();
+  // A API não projeta capa por faixa (só por álbum), então cada faixa recebe
+  // a capa do SEU álbum de origem — o mesmo padrão usado nas playlists.
   data.albums.forEach(al => (Array.isArray(al?.tracks) ? al.tracks : []).forEach(t => {
     const id = normalizeTrackId(t?.id);
     if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
   }));
-  return Array.from(map.values());
+  // RAD-01 v2/v3: com flag (API nova), filtro ESTRITO — só faixa com áudio
+  // completo entra na fila.
+  // RAD-03 (16/12/2026 — "rádio somente com os áudios da pasta premium/ do
+  // R2"): SEM flag nenhuma no catálogo NÃO se enfileira mais tudo às cegas —
+  // a rádio é benefício premium e só pode tocar áudio completo da pasta
+  // premium/. Sem a flag o front não tem como garantir isso → fila vazia
+  // (fail-closed). O /api/public?radio=1 (1ª fonte, server-side) já devolve
+  // a fila correta mesmo com o catálogo sem flags, então este caso só
+  // acontece se a API estiver muito antiga — e aí a rádio prefere não
+  // tocar a errar.
+  const all = Array.from(map.values());
+  const anyFlag = all.some(t => typeof t.hasFullAudio === 'boolean');
+  if (!anyFlag) {
+    console.warn('[radio] Catálogo sem hasFullAudio — impossível garantir áudio da pasta premium/. Fila vazia.');
+    return [];
+  }
+  return all.filter(t => t.hasFullAudio === true);
 }
 function syncRadioControls() {
   const sh = document.getElementById('radioShuffleBtn');
@@ -1679,14 +1723,16 @@ function renderRadioTab(state) {
     if (info) info.textContent = 'Embaralhando toda a discografia…';
     return;
   }
-    if (state ? state === 'active' : radioIsActive()) {
+  if (state ? state === 'active' : radioIsActive()) {
     actions.innerHTML =
       '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
       '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
-    if (info) { info.textContent = ''; info.style.display = 'none'; }
+    if (info) info.textContent = radioTrackTotal
+      ? ``
+      : '';
   } else {
     actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
-    if (info) { info.textContent = ''; info.style.display = ''; }
+    if (info) info.textContent = '';
   }
   syncRadioControls();
 }
@@ -1697,9 +1743,9 @@ async function startRadio() {
     renderRadioTab('loading');
     const plan = await fetchRadioPlan();
     if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
-    if (plan !== 'premium') { renderRadioTab('idle'); return; }
+    if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
     const tracks = await buildRadioTracks();
-    if (!tracks.length) { showToast('Nenhuma faixa publicada disponível.'); renderRadioTab('idle'); return; }
+    if (!tracks.length) { showToast('Nenhuma faixa com áudio completo disponível.'); renderRadioTab('idle'); return; }
     radioTrackTotal = tracks.length;
     const radioContext = { type: 'radio', id: 'radio-jm', name: 'Rádio Joseph Matthos', tracks };
     const first = tracks[Math.floor(Math.random() * tracks.length)];
@@ -1730,8 +1776,16 @@ function stopRadio() {
   showToast('Rádio encerrada.');
 }
 
+
 // ═════════════════════════════════════════════════════════════
 // CHECKOUT DENTRO DO PLAYER — Alugar e Assinar
+// ------------------------------------------------------------
+// Antes estes botões apenas redirecionavam para o index
+// ('/?rent=...' e '/#planos'); agora abrem os modais aqui mesmo.
+// O checkout usa a mesma API do site: POST /api/payments
+// (?type=rental | ?type=subscription). Se o usuário não estiver
+// logado, aí sim redirecionamos ao index para o login
+// ('/?rent=<id>' ou '/#planos' — ambos tratados pelo site.js).
 // ═════════════════════════════════════════════════════════════
 
 let _playerCatalog = null;
@@ -1792,6 +1846,10 @@ function planKindFromName(name, planId) {
   return planId === 'premium' || planId === 'anual' ? planId : null;
 }
 
+// M-1 (auditoria 03/12/2026): replica a idempotência do site.js — uma chave
+// por tentativa (fingerprint usuário+item+plano, TTL 15 min em sessionStorage)
+// evita criar um SEGUNDO pedido PENDING quando o fetch falha e o usuário
+// reenvia o clique.
 function getCheckoutAttemptKeyPlayer(scope, fingerprint) {
   const storageKey = `jm:checkout:${scope}:${fingerprint}`;
   const now = Date.now();
@@ -1827,11 +1885,13 @@ function buildPriceMapFromCatalog(catalog) {
   return priceById;
 }
 
+// ── MODAL DE PLANOS (botão "Assinar" do header) ──
 async function openPlansModalPlayer() {
   const overlay = document.getElementById('plansModalPlayer');
   const grid = document.getElementById('plansGridPlayer');
   const note = document.getElementById('plansModalPlayerNote');
   if (!overlay || !grid) {
+    // Fallback raro: markup ausente → comportamento antigo (site trata #planos).
     try { window.location.href = '/#planos'; } catch {}
     return;
   }
@@ -1848,7 +1908,7 @@ async function openPlansModalPlayer() {
     }
     return;
   }
-  if (!overlay.classList.contains('open')) return;
+  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
   if (note) note.style.display = user ? 'none' : 'block';
   const priceById = buildPriceMapFromCatalog(catalog);
   const cardDefs = (catalog.content && catalog.content.planos && Array.isArray(catalog.content.planos.plans))
@@ -1883,12 +1943,19 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
     }
     info = info || {};
     const planKind = info.kind || (def.id === 'premium' || def.id === 'anual' ? def.id : null);
+    // M-6 (auditoria 03/12/2026): a API devolve intervalUnit — o campo
+    // "interval" não existe; sem isso, planos com nome neutro ficavam sem
+    // sufixo "/mês"/"/ano".
     const intervalUnit = info.intervalUnit || info.interval;
     const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
     const planKindResolved = planKind || kindFromInterval;
     const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
     const cents = Number(info.priceCents) || 0;
     const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
+    // AUD-02 (05/12/2026 — "preços por faixa incoerentes"): sem preço carregado
+    // o player mostrava "R$ 0" enquanto o index mostra "—" (CAT-07). Mesmo
+    // plano, duas telas, dois valores. Paridade: plano pago sem preço → "—"
+    // (e o botão já vira "Pagamento indisponível"); plano free → "Grátis".
     const priceText = cents > 0 ? formatBRL(cents / 100) : (isPaid ? '—' : 'Grátis');
     const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
@@ -1918,6 +1985,7 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
       const mode = btn.dataset.playerPlanMode;
       const pid = btn.dataset.playerPlan;
       if (mode === 'free') {
+        // Cadastro/login acontecem no site; lá mesmo o modal de planos abre.
         showToast('Crie sua conta no site — abrindo…');
         try { window.location.href = '/#planos'; } catch {}
         return;
@@ -1929,6 +1997,8 @@ function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
 
 async function subscribeFromPlayer(planId) {
   if (_subInFlight) return;
+  // AUD-03 (05/12/2026 — delays): usuário e catálogo são independentes —
+  // buscados em paralelo (eram 2 roundtrips em série antes do checkout).
   const [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog().catch(() => null)]);
   if (!user) {
     showToast('Entre na sua conta para assinar.');
@@ -1948,6 +2018,7 @@ async function subscribeFromPlayer(planId) {
   if (planInfo && planInfo.available === false) { showToast('Pagamento indisponível para este plano.'); return; }
   const planKind = planInfo ? planKindFromName(planInfo.name, planInfo.id) : (planId === 'premium' || planId === 'anual' ? planId : null);
   if (user.plan === backendPlanId || (planKind && user.plan === planKind)) { showToast('Você já tem uma assinatura ativa.'); return; }
+  // M-1: chave de idempotência por tentativa (usuário+plano).
   const subFingerprint = `${user.id || user.email || 'user'}:${backendPlanId}`;
   const idempotencyKey = getCheckoutAttemptKeyPlayer('subscription', subFingerprint);
   _subInFlight = true;
@@ -1976,12 +2047,15 @@ async function subscribeFromPlayer(planId) {
     window.location.assign(data.checkoutUrl);
   } catch (err) {
     console.error('[player] subscribe:', err);
+    // Mantém a chave em falha de rede: a próxima tentativa pode recuperar
+    // o checkout caso o servidor tenha concluído a criação.
     showToast('Gateway de pagamento indisponível.');
   } finally {
     _subInFlight = false;
   }
 }
 
+// Botão "Assinar" do header (player.html chama via onclick).
 window.abrirModalAssinatura = () => {
   try { openPlansModalPlayer(); }
   catch (e) {
@@ -1990,11 +2064,13 @@ window.abrirModalAssinatura = () => {
   }
 };
 
+// ── MODAL DE ALUGUEL (menu ⋮ → "Alugar Faixa") ──
 async function openRentModalForTrack(trackOrId) {
   const trackId = normalizeTrackId(typeof trackOrId === 'object' && trackOrId !== null ? trackOrId.id : trackOrId);
   if (!trackId) { showToast('Selecione uma faixa para alugar.'); return; }
   const overlay = document.getElementById('rentModalPlayer');
   if (!overlay) {
+    // Fallback raro: markup ausente → deep-link tratado pelo site.js.
     try { window.location.href = `/?rent=${encodeURIComponent(trackId)}`; } catch {}
     return;
   }
@@ -2006,6 +2082,9 @@ async function openRentModalForTrack(trackOrId) {
   _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
   let meta = null;
   try {
+    // AUD-04 (05/12/2026 — delays): faixa, usuário e catálogo são independentes
+    // — buscados em paralelo (eram 3 roundtrips em série; com Neon frio isso
+    // significava segundos de "Carregando opções de aluguel…").
     const [trackRes, user, catalog] = await Promise.all([
       fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' }),
       getPlayerUser(),
@@ -2014,7 +2093,7 @@ async function openRentModalForTrack(trackOrId) {
     if (!trackRes.ok) throw new Error('Não foi possível carregar a faixa.');
     meta = await trackRes.json();
     if (!meta || !meta.ok || !meta.id) throw new Error((meta && meta.error) || 'Faixa indisponível.');
-    if (!overlay.classList.contains('open')) return;
+    if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
     if (user && ['premium', 'anual'].includes(user.plan)) {
       closePlayerModalOverlay(overlay);
       showToast('Você já é Premium — ouça sem alugar.');
@@ -2113,6 +2192,7 @@ async function confirmRentFromPlayer() {
   const plans = kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
   const selected = plans.find((p) => p.id === _rentState.planId);
   if (!selected) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
+  // M-1: chave de idempotência por tentativa (usuário+item+plano).
   const rentFingerprint = `${user.id || user.email || 'user'}:${t.albumId || 'no-album'}:${kind}:${t.trackNumber ?? 'album'}:${selected.id}`;
   const idempotencyKey = getCheckoutAttemptKeyPlayer('rental', rentFingerprint);
   _rentState.inFlight = true;
@@ -2329,7 +2409,6 @@ async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
-  try { initPublicMiniPlayer(); } catch (e) { console.warn('[player] miniplayer público:', e); }
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
@@ -2355,7 +2434,31 @@ async function bootPlayer() {
     if (!document.fullscreenElement) els.container.requestFullscreen().catch(e => console.warn(e));
     else { try { document.exitFullscreen().catch(e => console.warn(e)); } catch (e) {} }
   });
+  els.miniPlayBtn?.addEventListener('click', () => window.playerPlay());
+  els.miniNextBtn?.addEventListener('click', () => window.playerNext(false));
+  els.miniPrevBtn?.addEventListener('click', () => window.playerPrev());
+  els.miniOpenBtn?.addEventListener('click', () => switchTab('player'));
 
+  // ─── Mini-player retrátil (alça superior recolhe/expande) ───
+  const miniCollapseBtn = document.getElementById('miniCollapseBtn');
+  if (miniCollapseBtn && els.miniPlayer) {
+    let miniCollapsed = false;
+    try { miniCollapsed = sessionStorage.getItem('mini_collapsed') === 'true'; } catch {}
+    const applyMiniCollapse = (on) => {
+      els.miniPlayer.classList.toggle('is-collapsed', on);
+      miniCollapseBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      miniCollapseBtn.setAttribute('aria-label', on ? 'Expandir mini-player' : 'Recolher mini-player');
+      miniCollapseBtn.title = on ? 'Expandir mini-player' : 'Recolher mini-player';
+    };
+    applyMiniCollapse(miniCollapsed);
+    miniCollapseBtn.addEventListener('click', () => {
+      miniCollapsed = !miniCollapsed;
+      try { sessionStorage.setItem('mini_collapsed', String(miniCollapsed)); } catch {}
+      applyMiniCollapse(miniCollapsed);
+    });
+  }
+
+  // ─── Controles da aba Rádio (espelham os da aba player) ───
   document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
     if (!radioIsActive() && (!currentAudio || !currentAudio.src)) { startRadio(); return; }
     requestTogglePlay();
@@ -2377,8 +2480,39 @@ async function bootPlayer() {
   document.getElementById('shuffleBtn')?.addEventListener('click', window.toggleShuffle);
   document.getElementById('repeatBtn')?.addEventListener('click', window.toggleRepeat);
 
+  // Botão de curtir do miniplayer mantido aqui
+  document.getElementById('miniLikeBtn')?.addEventListener('click', () => {
+    if (!currentTrackId) return;
+    const key = `jm_like_${currentTrackId}`;
+    const lk = getLikeState(key);
+    if (setLikeState(key, !lk)) { syncLikeUI(currentTrackId, !lk); showToast(!lk ? 'Curtido!' : 'Removido'); }
+  });
+
+  document.getElementById('miniShareBtn')?.addEventListener('click', async () => {
+    if (!currentTrackMeta) return;
+    const url = `${location.origin}/player.html?id=${encodeURIComponent(currentTrackId)}`;
+    const sd = { title: `${currentTrackMeta.title} — Joseph Matthos`, url };
+    if (navigator.share) { try { await navigator.share(sd); return; } catch {} }
+    if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } }
+  });
+
+  document.getElementById('miniMuteBtn')?.addEventListener('click', () => {
+    if (!currentAudio) return;
+    currentAudio.muted = !currentAudio.muted;
+    const btn = document.getElementById('miniMuteBtn');
+    if (btn) {
+      btn.innerHTML = currentAudio.muted
+        ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
+    }
+  });
+
   els.playBtn?.setAttribute('aria-label', 'Play/Pause');
   els.fullscreenBtn?.setAttribute('aria-label', 'Alternar tela cheia');
+  els.miniPlayBtn?.setAttribute('aria-label', 'Play/Pause');
+  els.miniNextBtn?.setAttribute('aria-label', 'Próxima faixa');
+  els.miniPrevBtn?.setAttribute('aria-label', 'Faixa anterior');
+  els.miniOpenBtn?.setAttribute('aria-label', 'Abrir player');
 
   const shuffleBtn = document.getElementById('shuffleBtn');
   if (shuffleBtn) {
@@ -2399,6 +2533,7 @@ async function bootPlayer() {
     const result = await playTrack(trackId, { contextHint: null });
     if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, trackId);
   } else if (params.get('radio') === 'true' || radioIsActive()) {
+    // Rádio: aba dedicada, fila embaralhada da discografia inteira.
     switchTab('radio');
     await startRadio();
   } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
