@@ -1,15 +1,16 @@
-// js/player.js — v33.6 (Curtida apenas no miniplayer)
-'use strict';
+// js/player.js — v32.9
+// v32.8 → v32.9:
+// - audioReady: consume rejeição no catch síncrono de src=/load()
+//   (evita unhandledrejection; cleanup continua executando via fail())
+// - Backend TBD mantido
 
-import { initPublicMiniPlayer } from './miniplayer.js';
+'use strict';
 
 const DEFAULT_COVER = '/assets/img/tema.webp';
 const MAX_SHUFFLE_HISTORY = 50;
 const MAX_PLAYLIST_TRACKS = 50;
 const MAX_PLAYLIST_NAME = 100;
 const AUDIO_PREPARE_TIMEOUT_MS = 20000;
-const MAX_DATA_IMAGE_LENGTH = 2 * 1024 * 1024;
-const ALLOWED_DATA_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 // ─── UTILS ───
 function formatTime(secs) {
@@ -27,19 +28,9 @@ function normalizeTrackId(v) {
   return id;
 }
 function normalizeCoverUrl(url, fallback = DEFAULT_COVER) {
-  if (typeof url !== 'string') return fallback;
-  const trimmed = url.trim();
-  if (!trimmed) return fallback;
-  if (trimmed.startsWith('data:image/')) {
-    if (trimmed.length > MAX_DATA_IMAGE_LENGTH) return fallback;
-    const semi = trimmed.indexOf(';');
-    if (semi === -1) return fallback;
-    const mime = trimmed.slice(5, semi).toLowerCase();
-    if (!ALLOWED_DATA_IMAGE_TYPES.has(mime)) return fallback;
-    return trimmed;
-  }
+  if (!url) return fallback;
   try {
-    const p = new URL(trimmed, window.location.origin);
+    const p = new URL(url, window.location.origin);
     if (p.protocol === 'https:' || (p.protocol === 'http:' && window.location.hostname === 'localhost')) return p.href;
   } catch {}
   return fallback;
@@ -52,13 +43,6 @@ function isValidTrack(t) {
   if (t.durationSeconds !== undefined && t.durationSeconds !== null && (!Number.isFinite(t.durationSeconds) || t.durationSeconds < 0)) return false;
   if (t.albumId !== undefined && t.albumId !== null && !normalizeTrackId(t.albumId)) return false;
   return true;
-}
-function isValidPlaybackContext(ctx) {
-  if (!ctx || typeof ctx !== 'object') return false;
-  if (typeof ctx.type !== 'string' || !ctx.type) return false;
-  if (!normalizeTrackId(ctx.id)) return false;
-  if (!Array.isArray(ctx.tracks)) return false;
-  return ctx.tracks.every(isValidTrack);
 }
 function formatDuration(sec, locked) {
   if (locked) return '🔒';
@@ -88,8 +72,13 @@ function setLikeState(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); retu
 class AlbumError extends Error {
   constructor(msg, reason) { super(msg); this.name = 'AlbumError'; this.reason = reason; }
 }
-const NON_FALLBACK_ALBUM_REASONS = new Set(['auth','rate-limit','integrity','unknown','server','network']);
-const AUTH_ALBUM_CODES = new Set(['ALBUM_PRIVATE','ACCESS_DENIED','ACCESS_FORBIDDEN','SUBSCRIPTION_REQUIRED','PREMIUM_REQUIRED','FORBIDDEN']);
+const NON_FALLBACK_ALBUM_REASONS = new Set([
+  'auth', 'rate-limit', 'integrity', 'unknown', 'server', 'network'
+]);
+const AUTH_ALBUM_CODES = new Set([
+  'ALBUM_PRIVATE', 'ACCESS_DENIED', 'ACCESS_FORBIDDEN',
+  'SUBSCRIPTION_REQUIRED', 'PREMIUM_REQUIRED', 'FORBIDDEN'
+]);
 
 // ─── PLAYLIST STORAGE ───
 function getPlaylists() {
@@ -114,9 +103,7 @@ function getPlaylists() {
         tracks.push(tid);
         if (tracks.length >= MAX_PLAYLIST_TRACKS) break;
       }
-      let coverUrl = '';
-      try { coverUrl = normalizeCoverUrl(p.coverUrl, ''); } catch { coverUrl = ''; }
-      result.push({ id, name, coverUrl, tracks });
+      result.push({ id, name, coverUrl: normalizeCoverUrl(p.coverUrl, ''), tracks });
     }
     return result;
   } catch { return []; }
@@ -189,13 +176,8 @@ const els = {
   miniPlayBtn: document.getElementById('miniPlayBtn'),
   miniNextBtn: document.getElementById('miniNextBtn'),
   miniPrevBtn: document.getElementById('miniPrevBtn'),
-  miniTime: document.getElementById('miniTime'),
-  miniVolumeBar: document.getElementById('miniVolumeBar'),
-  miniVolumeFill: document.getElementById('miniVolumeFill'),
-  miniMuteBtn: document.getElementById('miniMuteBtn'),
-  miniCloseBtn: document.getElementById('miniCloseBtn'),
-  miniMenuBtn: document.getElementById('miniMenuBtn'),
-  miniPreviewBadge: document.getElementById('miniPreviewBadge'),
+  miniOpenBtn: document.getElementById('miniOpenBtn'),
+  playlistsContainer: document.getElementById('playlistsContainer')
 };
 
 // ─── STATE ───
@@ -208,8 +190,6 @@ let selectedCatalogContext = null;
 let shuffleQueue = [];
 let shuffleHistory = [];
 let shuffleHistoryIndex = -1;
-let shuffleQueueContextKey = null;
-let shuffleQueueVersion = 0;
 let shuffleEnabled = false;
 let repeatMode = 'off';
 
@@ -218,9 +198,6 @@ let catalogRequestId = 0;
 let navigationRequestId = 0;
 let commitRequestId = 0;
 let activeRestoreId = 0;
-let playbackOwnerToken = 0;
-let playbackOwnerOperationId = 0;
-let manualPauseOperationId = 0;
 let playbackAbortController = null;
 let catalogAbortController = null;
 let updateInterval = null;
@@ -229,24 +206,8 @@ let isBooted = false;
 
 const snapshotRefs = new Map();
 
-// ─── Propriedade da reprodução ───
-function takePlaybackOwnership(operationId) {
-  ++playbackOwnerToken;
-  playbackOwnerOperationId = operationId;
-  cancelPendingPreparation();
-  return playbackOwnerToken;
-}
-function isPlaybackOwner(operationId, ownerToken) {
-  return operationId === playbackOwnerOperationId &&
-    (ownerToken === undefined || ownerToken === playbackOwnerToken);
-}
-function cancelPendingPreparation() {
-  if (!playbackAbortController) return;
-  try { playbackAbortController.abort(); } catch {}
-  playbackAbortController = null;
-}
 function createPlaybackRequest() {
-  cancelPendingPreparation();
+  if (playbackAbortController) { try { playbackAbortController.abort(); } catch {} }
   playbackAbortController = new AbortController();
   return playbackAbortController;
 }
@@ -290,9 +251,6 @@ async function fetchInBatches(ids, signal, fn, chunk = 3) {
   }
   return out;
 }
-function contextKey(ctx) {
-  return ctx ? `${ctx.type}:${ctx.id}` : null;
-}
 function generateShuffleQueue(tracks, currentId) {
   const seen = new Set();
   const idx = [];
@@ -309,8 +267,6 @@ function generateShuffleQueue(tracks, currentId) {
   return idx;
 }
 function initShuffleState(context, trackId) {
-  shuffleQueueContextKey = contextKey(context);
-  ++shuffleQueueVersion;
   if (!shuffleEnabled || !context || context.tracks.length <= 1) {
     shuffleQueue = [];
     shuffleHistory = trackId ? [String(trackId)] : [];
@@ -321,17 +277,10 @@ function initShuffleState(context, trackId) {
   shuffleHistory = [String(trackId)];
   shuffleHistoryIndex = 0;
 }
-function shuffleQueueMatchesContext(expectedVersion) {
-  if (!shuffleEnabled) return false;
-  if (shuffleQueueContextKey === null) return false;
-  if (shuffleQueueContextKey !== contextKey(currentPlaybackContext)) return false;
-  if (expectedVersion !== undefined && expectedVersion !== shuffleQueueVersion) return false;
-  return true;
-}
 function shouldAdvanceQueue(result) {
   if (!result || !result.committed) return false;
   if (result.playbackStarted) return true;
-  return result.reason === 'not-allowed' || result.reason === 'manual-pause';
+  return result.reason === 'not-allowed';
 }
 function setBuffering(value) {
   isBuffering = Boolean(value);
@@ -358,48 +307,8 @@ function setCatalogLoading(loading) {
   }
 }
 
-// ─── Sincronização de Curtida (Agora apenas no miniplayer) ───
-function syncLikeUI(trackId, isLiked) {
-  document.querySelectorAll(`.music-item[data-track-id="${String(trackId)}"] .action-icon.like`)
-    .forEach((btn) => {
-      btn.classList.toggle('liked', isLiked);
-      btn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
-      const svgPath = btn.querySelector('svg path');
-      if (svgPath) svgPath.setAttribute('fill', isLiked ? 'currentColor' : 'none');
-    });
-}
-
-// ─── Limpeza completa da UI ───
-function clearPlayerUI() {
-  try { if (els.title) els.title.textContent = 'Nenhuma faixa selecionada'; } catch (e) { console.warn(e); }
-  try { if (els.artist) els.artist.textContent = ''; } catch (e) { console.warn(e); }
-  try { if (els.cover) els.cover.src = DEFAULT_COVER; } catch (e) { console.warn(e); }
-  try { if (els.container) els.container.style.setProperty('--player-bg', `url('${DEFAULT_COVER}')`); } catch (e) { console.warn(e); }
-  try { if (els.miniCover) els.miniCover.style.backgroundImage = `url('${DEFAULT_COVER}')`; } catch (e) { console.warn(e); }
-  try { if (els.miniTitle) els.miniTitle.textContent = ''; } catch (e) { console.warn(e); }
-  try { if (els.miniArtist) els.miniArtist.textContent = ''; } catch (e) { console.warn(e); }
-  try {
-    if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-    if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-  } catch (e) { console.warn(e); }
-  try { resetProgressUI(); } catch (e) { console.warn(e); }
-  try { const lc = document.getElementById('lyricsContent'); if (lc) lc.innerHTML = '<p class="lyrics-empty">Nenhuma letra sincronizada.</p>'; } catch (e) { console.warn(e); } // LYR-01
-  try { const lh = document.getElementById('lyricsHeadingTrack'); if (lh) lh.textContent = ''; } catch (e) { console.warn(e); } // HAB-01: limpa o título no cabeçalho da aba Letra
-  try { if ('mediaSession' in navigator) navigator.mediaSession.metadata = null; } catch (e) { console.warn(e); }
-}
-
-async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerToken) {
-  if (!snapshot) return { restored: false, reason: 'no-snapshot' };
-
-  const restoreIsCurrent = () =>
-    isPlaybackOwner(operationId, ownerToken) &&
-    operationId === commitRequestId &&
-    (restoreId === undefined || restoreId === activeRestoreId);
-
-  if (!restoreIsCurrent()) {
-    releaseAndDisposeSnapshot(snapshot);
-    return { restored: false, reason: 'restore-revoked-before-state' };
-  }
+async function restorePlaybackSnapshot(snapshot, operationId, restoreId) {
+  if (!snapshot) return { restored: false };
 
   releaseSnapshot(snapshot);
   currentAudio = snapshot.audio;
@@ -407,26 +316,29 @@ async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerTo
   currentTrackMeta = snapshot.trackMeta;
   currentPlaybackContext = snapshot.playbackContext;
 
-  try { setBuffering(false); } catch (e) { console.warn(e); }
+  try { setBuffering(false); } catch (e) { console.warn('[player] setBuffering:', e); }
+  if (snapshot.trackMeta) {
+    try { updatePlayerUI(snapshot.trackMeta); } catch (e) { console.warn('[player] updatePlayerUI:', e); }
+  }
+  try { renderCurrentCatalog(snapshot.trackId); } catch (e) { console.warn('[player] renderCurrentCatalog:', e); }
 
   if (!snapshot.audio) {
-    try { clearPlayerUI(); } catch (e) { console.warn(e); }
-    try { renderCurrentCatalog(snapshot.trackId); } catch (e) { console.warn(e); }
+    try { resetProgressUI(); } catch (e) { console.warn(e); }
     return { restored: true, playbackStarted: false };
   }
-
-  if (snapshot.trackMeta) {
-    try { updatePlayerUI(snapshot.trackMeta); } catch (e) { console.warn(e); }
-    try { renderLyrics(snapshot.trackMeta); } catch (e) { console.warn(e); } // LYR-01: restaura a letra junto com o snapshot
-  }
-  try { renderCurrentCatalog(snapshot.trackId); } catch (e) { console.warn(e); }
 
   try {
     if (Number.isFinite(snapshot.currentTime) && snapshot.currentTime >= 0) {
       snapshot.audio.currentTime = snapshot.currentTime;
     }
   } catch {}
-  try { updateProgressUI(); } catch (e) { console.warn(e); }
+  try {
+    const dur = snapshot.audio.duration || 0;
+    const cur = snapshot.audio.currentTime || 0;
+    if (els.progressFill) els.progressFill.style.width = `${dur > 0 ? Math.min(100, (cur/dur)*100) : 0}%`;
+    if (els.currentTime) els.currentTime.textContent = formatTime(cur);
+    if (els.duration) els.duration.textContent = formatTime(dur);
+  } catch {}
 
   if (snapshot.wasPaused) {
     try {
@@ -436,18 +348,17 @@ async function restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerTo
     return { restored: true, playbackStarted: false };
   }
 
-  if (!restoreIsCurrent()) {
-    return { restored: false, reason: 'restore-revoked-before-play' };
+  if (restoreId !== undefined && restoreId !== activeRestoreId) {
+    return { restored: false, playbackStarted: false, reason: 'restore-revoked-before-play' };
   }
 
   const result = await attemptPlay(snapshot.audio);
 
-  if (!restoreIsCurrent()) {
+  if (restoreId !== undefined && restoreId !== activeRestoreId) {
     if (currentAudio !== snapshot.audio) {
       try { snapshot.audio.pause(); } catch {}
-      safeDisposeAudio(snapshot.audio);
     }
-    return { restored: false, reason: 'restore-revoked-after-play' };
+    return { restored: false, playbackStarted: false, reason: 'restore-revoked-after-play' };
   }
 
   return { restored: true, playbackStarted: result.started, reason: result.reason };
@@ -459,12 +370,11 @@ const tabContents = document.querySelectorAll('.tab-content');
 function updateTabState(activeTab) {
   const name = activeTab?.dataset.tab;
   if (!name) return;
-  tabs.forEach(t => { const on = t === activeTab; t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1; });
+  tabs.forEach(t => { const on = t === activeTab; t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
   tabContents.forEach(c => { const on = c.id === `tab-${name}`; c.classList.toggle('active', on); c.hidden = !on; });
   if (els.miniPlayer) els.miniPlayer.style.display = (name !== 'player' && currentTrackId) ? 'flex' : 'none';
   if (name === 'albums') renderAlbumsTab();
   if (name === 'playlists') renderPlaylistsTab();
-  if (name === 'radio') renderRadioTab();
 }
 tabs.forEach(t => t.addEventListener('click', () => updateTabState(t)));
 function switchTab(name) { const b = document.querySelector(`.mobile-tab[data-tab="${name}"]`); if (b) updateTabState(b); }
@@ -475,18 +385,9 @@ async function renderAlbumsTab() {
   if (!container) return;
   const ctrl = createCatalogRequest();
   const reqId = ++catalogRequestId;
-  const loadingEl = document.createElement('p');
-  loadingEl.style.cssText = 'text-align:center;color:#aaa;padding:1rem;';
-  loadingEl.textContent = 'Carregando...';
-  if (!container.querySelector('.album-card')) {
-    container.innerHTML = '';
-    container.appendChild(loadingEl);
-  } else {
-    container.setAttribute('aria-busy', 'true');
-    container.style.opacity = '0.6';
-  }
+  container.innerHTML = '<p style="text-align:center;color:#aaa;padding:1rem;">Carregando...</p>';
   try {
-    const res = await fetch('/api/public', { signal: ctrl.signal });
+    const res = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
     if (!res.ok) throw new Error('Falha de rede');
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
@@ -512,16 +413,7 @@ async function renderAlbumsTab() {
     });
   } catch (e) {
     if (e.name === 'AbortError' || reqId !== catalogRequestId) return;
-    if (!container.querySelector('.album-card')) {
-      container.innerHTML = `<p style="color:var(--danger);text-align:center;">${esc(e.message)}</p>`;
-    } else {
-      showToast(e.message || 'Falha ao carregar catálogo.');
-    }
-  } finally {
-    if (reqId === catalogRequestId) {
-      container.removeAttribute('aria-busy');
-      container.style.opacity = '';
-    }
+    container.innerHTML = `<p style="color:var(--danger);text-align:center;">${esc(e.message)}</p>`;
   }
 }
 
@@ -561,115 +453,11 @@ window.criarPlaylistModal = () => {
 window.deletarPlaylist = (id) => {
   if (confirm('Excluir esta playlist?')) { if (removePlaylist(id)) { renderPlaylistsTab(); showToast('Excluída.'); } else showToast('Erro.'); }
 };
-
 window.editarCapaPlaylist = (id) => {
-  const pl = getPlaylists(); 
-  const p = pl.find(x => x.id === id); 
-  if (!p) return;
-
-  document.getElementById('editCoverModalOverlay')?.remove();
-
-  const ov = document.createElement('div'); 
-  ov.className = 'playlist-modal-overlay'; 
-  ov.id = 'editCoverModalOverlay';
-  ov.setAttribute('role', 'dialog'); 
-  ov.setAttribute('aria-modal', 'true'); 
-  ov.setAttribute('aria-label', 'Editar Capa da Playlist');
-
-  const m = document.createElement('div'); 
-  m.className = 'playlist-modal';
-  
-  const h = document.createElement('h3'); 
-  h.textContent = 'Editar Capa'; 
-  m.appendChild(h);
-
-  const form = document.createElement('div');
-  form.style.display = 'flex';
-  form.style.flexDirection = 'column';
-  form.style.gap = '1rem';
-
-  const urlGroup = document.createElement('div');
-  urlGroup.className = 'form-group';
-  const urlLabel = document.createElement('label');
-  urlLabel.textContent = 'URL da Imagem';
-  const urlInput = document.createElement('input');
-  urlInput.type = 'text';
-  urlInput.placeholder = 'https://...';
-  urlInput.value = p.coverUrl || '';
-  urlGroup.append(urlLabel, urlInput);
-  form.appendChild(urlGroup);
-
-  const uploadBtn = document.createElement('button');
-  uploadBtn.className = 'btn btn-outline';
-  uploadBtn.type = 'button';
-  uploadBtn.innerHTML = '📁 Escolher do Dispositivo';
-  uploadBtn.style.width = '100%';
-  
-  const fileInput = document.createElement('input');
-  fileInput.type = 'file';
-  fileInput.accept = 'image/*';
-  fileInput.style.display = 'none';
-  
-  uploadBtn.addEventListener('click', () => fileInput.click());
-
-  fileInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const mime = typeof file.type === 'string' ? file.type.toLowerCase() : '';
-    if (!mime.startsWith('image/')) { showToast('Arquivo não é uma imagem.'); fileInput.value = ''; return; }
-    if (mime === 'image/svg+xml') { showToast('SVG não é permitido. Use PNG, JPEG ou WebP.'); fileInput.value = ''; return; }
-    if (file.size > 2 * 1024 * 1024) { showToast('Imagem muito grande (máx 2MB).'); fileInput.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        if (typeof ev.target?.result !== 'string') { showToast('Falha ao ler imagem.'); return; }
-        const normalized = normalizeCoverUrl(ev.target.result, '');
-        if (!normalized) { showToast('Formato de imagem não suportado.'); return; }
-        const probe = new Image();
-        probe.onload = () => {
-          try {
-            if (probe.naturalWidth > 4096 || probe.naturalHeight > 4096) {
-              showToast('Dimensões de imagem muito grandes.');
-              return;
-            }
-            urlInput.value = normalized;
-            showToast('Imagem carregada!');
-          } catch { showToast('Falha ao processar imagem.'); }
-        };
-        probe.onerror = () => { showToast('Arquivo de imagem inválido ou corrompido.'); };
-        probe.src = normalized;
-      } catch { showToast('Falha ao ler imagem.'); }
-    };
-    reader.onerror = () => { showToast('Falha ao ler imagem.'); };
-    reader.readAsDataURL(file);
-  });
-
-  form.append(uploadBtn, fileInput);
-  m.appendChild(form);
-
-  const ac = document.createElement('div'); 
-  ac.className = 'playlist-modal-actions';
-  
-  const cb = document.createElement('button'); 
-  cb.textContent = 'Cancelar'; 
-  cb.addEventListener('click', () => ov.remove());
-  
-  const sb = document.createElement('button'); 
-  sb.className = 'save'; 
-  sb.textContent = 'Salvar'; 
-  sb.addEventListener('click', () => {
-    const newUrl = urlInput.value.trim();
-    p.coverUrl = normalizeCoverUrl(newUrl, '');
-    if (savePlaylists(pl)) { showToast('Capa atualizada!'); ov.remove(); window.abrirPlaylist(id); }
-    else showToast('Erro ao salvar.');
-  });
-
-  ac.append(cb, sb); 
-  m.appendChild(ac); 
-  ov.appendChild(m); 
-  document.body.appendChild(ov);
+  const pl = getPlaylists(); const p = pl.find(x => x.id === id); if (!p) return;
+  const n = prompt('URL da capa:', p.coverUrl || '');
+  if (n !== null) { p.coverUrl = normalizeCoverUrl(n.trim(), ''); if (savePlaylists(pl)) { showToast('Capa atualizada!'); window.abrirPlaylist(id); } }
 };
-
 window.abrirModalAdicionarPlaylist = (trackId) => {
   document.getElementById('playlistModalOverlay')?.remove();
   const pl = getPlaylists();
@@ -709,73 +497,67 @@ window.criarPlaylistEAdicionar = (trackId) => {
   if (n && n.trim()) { const p = createPlaylistWithTrack(n, trackId); if (p) { renderPlaylistsTab(); showToast('Playlist criada!'); } else showToast('Erro.'); }
 };
 
-// ─── LISTA DE MÚSICAS (Sem botão de curtir) ───
+// ─── LISTA DE MÚSICAS ───
 function renderPlayerTrackList(context, currentId) {
   if (!els.musicList) return;
   els.musicList.replaceChildren();
   if (els.albumHeaderCount) els.albumHeaderCount.textContent = `${context.tracks.length} faixas`;
-
   context.tracks.forEach((track, index) => {
-    const item = document.createElement('div');
-    item.className = 'music-item';
-    item.setAttribute('data-track-id', track.id);
+    const item = document.createElement('div'); item.className = 'music-item';
     if (String(track.id) === String(currentId)) item.classList.add('playing');
-
-    const num = document.createElement('span');
-    num.className = 'music-item-number';
-    num.textContent = index + 1;
-
-    const cover = document.createElement('div');
-    cover.className = 'music-item-cover';
-    cover.style.backgroundImage = `url('${normalizeCoverUrl(track.coverUrl)}')`;
-
-    const info = document.createElement('button');
-    info.type = 'button';
-    info.className = 'music-item-info';
-    info.style.cssText = 'background:none;border:none;text-align:left;cursor:pointer;color:inherit;padding:0;';
-    const t = document.createElement('span');
-    t.className = 'music-item-title';
-    t.textContent = track.title || 'Faixa sem título';
-    const a = document.createElement('span');
-    a.className = 'music-item-artist';
-    a.textContent = track.artist || 'Joseph Matthos';
+    const nc = document.createElement('div'); nc.className = 'music-item-number';
+    nc.style.cssText = 'display:flex;align-items:center;gap:12px;width:auto;min-width:60px;';
+    const num = document.createElement('span'); num.className = 'num-text'; num.textContent = index + 1; num.style.cssText = 'width:20px;text-align:center;';
+    const ph = document.createElement('span'); ph.className = 'play-hover'; ph.textContent = '▶'; ph.style.cssText = 'width:20px;text-align:center;';
+    const img = document.createElement('img');
+    img.src = normalizeCoverUrl(track.coverUrl); img.alt = '';
+    img.style.cssText = 'width:40px;height:40px;border-radius:4px;object-fit:cover;flex-shrink:0;';
+    img.onerror = () => { img.onerror = null; img.src = DEFAULT_COVER; };
+    nc.append(num, ph, img);
+    const info = document.createElement('div'); info.className = 'music-item-info';
+    const t = document.createElement('div'); t.className = 'music-item-title'; t.textContent = track.title || 'Faixa sem título';
+    const a = document.createElement('div'); a.className = 'music-item-artist';
+    a.appendChild(document.createTextNode(track.artist || 'Joseph Matthos'));
+    if (track.isrc) { const s = document.createElement('span'); s.className = 'music-item-isrc'; s.textContent = `ISRC: ${track.isrc}`; a.appendChild(s); }
     info.append(t, a);
-    info.addEventListener('click', () => window.tocarMusicaDaLista(String(track.id), 'user'));
-
-    const dur = document.createElement('span');
-    dur.className = 'music-item-duration';
-    dur.textContent = formatDuration(track.durationSeconds, track.locked);
-
-    const act = document.createElement('div');
-    act.className = 'music-item-actions';
-
-    const likeBtn = document.createElement('button');
-    likeBtn.type = 'button';
-    likeBtn.className = 'action-icon like';
-    likeBtn.setAttribute('aria-label', 'Curtir');
-    const liked = getLikeState(`jm_like_${track.id}`);
-    likeBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
-    if (liked) likeBtn.classList.add('liked');
-    likeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="${liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
-    likeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const key = `jm_like_${track.id}`;
-      const next = !getLikeState(key);
-      setLikeState(key, next);
-      syncLikeUI(track.id, next);
-      showToast(next ? 'Adicionado aos curtidos' : 'Removido dos curtidos');
+    const act = document.createElement('div'); act.className = 'music-item-actions';
+    const like = document.createElement('button'); like.className = 'action-icon';
+    like.setAttribute('aria-label', 'Curtir faixa');
+    const key = `jm_like_${track.id}`; const lk = getLikeState(key);
+    like.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="${lk ? '#1DB954' : 'none'}" stroke="${lk ? '#1DB954' : 'currentColor'}" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+    like.addEventListener('click', (e) => {
+      e.stopPropagation(); const l = getLikeState(key);
+      if (setLikeState(key, !l)) {
+        like.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="${!l ? '#1DB954' : 'none'}" stroke="${!l ? '#1DB954' : 'currentColor'}" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+        showToast(l ? 'Removido' : 'Curtido!');
+      } else showToast('Erro ao salvar.');
     });
-
-    const moreBtn = document.createElement('button');
-    moreBtn.type = 'button';
-    moreBtn.className = 'action-icon';
-    moreBtn.setAttribute('aria-label', 'Mais opções');
-    moreBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`;
-    moreBtn.addEventListener('click', (e) => { e.stopPropagation(); openOptionsMenu(track, moreBtn); });
-
-    act.append(likeBtn, moreBtn);
-
-    item.append(num, cover, info, dur, act);
+    act.appendChild(like);
+    const sh = document.createElement('button'); sh.className = 'action-icon';
+    sh.setAttribute('aria-label', 'Compartilhar faixa');
+    sh.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+    sh.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const url = `${location.origin}/player.html?id=${encodeURIComponent(track.id)}`;
+      const sd = { title: `${track.title} — Joseph Matthos`, url };
+      if (navigator.share) { try { await navigator.share(sd); return; } catch {} }
+      if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } }
+      else showToast('Não suportado.');
+    });
+    act.appendChild(sh);
+    const rt = document.createElement('button'); rt.className = 'action-icon';
+    rt.setAttribute('aria-label', 'Alugar faixa');
+    rt.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12c0-1.1.9-2 2-2V6c0-1.1-.9-2-2-2H4c-1.1 0-1.99.9-1.99 2v4c1.1 0 1.99.9 1.99 2s-.89 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2z"/></svg>`;
+    rt.addEventListener('click', (e) => { e.stopPropagation(); window.location.href = `/?rent=${encodeURIComponent(track.id)}`; });
+    act.appendChild(rt);
+    const d = document.createElement('span'); d.className = 'music-item-duration';
+    d.textContent = formatDuration(track.durationSeconds, track.locked); act.appendChild(d);
+    const mb = document.createElement('button'); mb.className = 'action-icon';
+    mb.setAttribute('aria-label', 'Mais opções');
+    mb.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`;
+    mb.addEventListener('click', (e) => { e.stopPropagation(); openOptionsMenu(track, mb); });
+    act.appendChild(mb);
+    item.append(nc, info, act);
     item.addEventListener('click', () => window.tocarMusicaDaLista(String(track.id), 'user'));
     els.musicList.appendChild(item);
   });
@@ -786,26 +568,7 @@ function openOptionsMenu(track, anchorEl) {
   const m = document.createElement('div'); m.id = 'trackOptionsMenu'; m.className = 'track-options-menu';
   m.setAttribute('role', 'menu');
   const url = `${location.origin}/player.html?id=${encodeURIComponent(track.id)}`;
-  
-  m.innerHTML = `
-    <button role="menuitem" data-action="share">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-      Compartilhar
-    </button>
-    <button role="menuitem" data-action="copy">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-      Copiar Link
-    </button>
-    <button role="menuitem" data-action="rent">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12c0-1.1.9-2 2-2V6c0-1.1-.9-2-2-2H4c-1.1 0-1.99.9-1.99 2v4c1.1 0 1.99.9 1.99 2s-.89 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2z"/></svg>
-      Alugar Faixa
-    </button>
-    <button role="menuitem" data-action="playlist">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      Adicionar à Playlist
-    </button>
-  `;
-  
+  m.innerHTML = `<button role="menuitem" data-action="share">🔗 Compartilhar</button><button role="menuitem" data-action="copy">📋 Copiar</button><button role="menuitem" data-action="rent">🎫 Alugar</button><button role="menuitem" data-action="playlist">➕ Playlist</button>`;
   document.body.appendChild(m);
   const r = anchorEl.getBoundingClientRect(); const mr = m.getBoundingClientRect();
   m.style.top = `${Math.max(10, Math.min(r.bottom + 6, window.innerHeight - mr.height - 10))}px`;
@@ -819,7 +582,7 @@ function openOptionsMenu(track, anchorEl) {
       ev.stopPropagation(); const a = b.dataset.action;
       if (a === 'share') { if (navigator.share) { try { await navigator.share({ title: track.title, url }); } catch {} } else if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } } }
       else if (a === 'copy') { if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } } }
-      else if (a === 'rent') { openRentModalForTrack(track); }
+      else if (a === 'rent') { window.location.href = `/?rent=${encodeURIComponent(track.id)}`; }
       else if (a === 'playlist') { window.abrirModalAdicionarPlaylist(track.id); }
       cleanup();
     });
@@ -837,132 +600,20 @@ function updateMediaSessionMetadata(meta) {
     });
   } catch (e) { console.warn('[MediaSession]', e); }
 }
-
-function requestPlay() {
-  if (!currentAudio || !currentAudio.src) {
-    if (currentTrackId) {
-      playTrack(currentTrackId);
-    } else {
-      showToast('Selecione uma faixa para tocar.');
-      switchTab('albums');
-    }
-    return;
-  }
-  const op = ++commitRequestId;
-  takePlaybackOwnership(op);
-  attemptPlay(currentAudio);
-}
-function requestPause() {
-  if (!currentAudio) return;
-  manualPauseOperationId = playbackOwnerOperationId || commitRequestId;
-  cancelPendingPreparation();
-  if (!currentAudio.paused) { try { currentAudio.pause(); } catch {} }
-}
-function requestTogglePlay() {
-  if (!currentAudio || !currentAudio.src) { requestPlay(); return; }
-  if (!currentAudio.paused) { requestPause(); return; }
-  requestPlay();
-}
-
 function setupMediaSessionHandlers() {
   if (!('mediaSession' in navigator)) return;
-  // MS-01 (04/12/2026 — "todos os botões nas notificações"): conjunto
-  // completo de ações — a notificação de mídia do Android/Chrome passa a
-  // oferecer e responder: play, pause, anterior, próxima, -10s, +10s,
-  // seek-to (arrastar na notificação) e stop.
-  [['play', () => requestPlay()],
-   ['pause', () => requestPause()],
+  [['play', () => { if (currentAudio) attemptPlay(currentAudio); }],
+   ['pause', () => { if (currentAudio && !currentAudio.paused) currentAudio.pause(); }],
    ['nexttrack', () => window.playerNext(false)],
    ['previoustrack', () => window.playerPrev()],
-   ['seekbackward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.max(0, currentAudio.currentTime - (Number(d.seekOffset) || 10)); updateProgressUI(); updatePositionState(); } }],
-   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) { currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); updateProgressUI(); updatePositionState(); } }],
-   ['seekto', (d) => {
-     if (currentAudio && Number.isFinite(currentAudio.duration) && Number.isFinite(d.seekTime)) {
-       currentAudio.currentTime = Math.max(0, Math.min(currentAudio.duration, Number(d.seekTime)));
-       updateProgressUI();
-       updatePositionState();
-     }
-   }],
-   ['stop', () => requestPause()],
-   // MS-02: ❤️ da notificação (quando o Chrome expõe as ações de like)
-   // curtir/descurtir a faixa atual usando a mesma mecânica do botão.
-   ['likethumbsup', () => toggleLikeCurrent(true)],
-   ['likethumbsdown', () => toggleLikeCurrent(false)]
+   ['seekbackward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) currentAudio.currentTime = Math.max(0, currentAudio.currentTime - (Number(d.seekOffset) || 10)); }],
+   ['seekforward', (d) => { if (currentAudio && Number.isFinite(currentAudio.duration)) currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + (Number(d.seekOffset) || 10)); }]
   ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
 }
-// Like pela notificação: mesma mecânica do botão de curtir (jm_like_<id>).
-function toggleLikeCurrent(force) {
-  if (!currentTrackId) return;
-  const key = `jm_like_${currentTrackId}`;
-  const lk = getLikeState(key);
-  const next = typeof force === 'boolean' ? force : !lk;
-  if (setLikeState(key, next)) { syncLikeUI(currentTrackId, next); }
-}
-
-// MS-01: espelha a posição real do áudio para a notificação do sistema
-// (barra de progresso arrastável na tela de bloqueio/quick settings).
-function updatePositionState() {
-  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
-  if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
-  try {
-    navigator.mediaSession.setPositionState({
-      duration: currentAudio.duration,
-      playbackRate: currentAudio.playbackRate || 1,
-      position: Math.max(0, Math.min(currentAudio.currentTime || 0, currentAudio.duration))
-    });
-  } catch (e) { /* estado mudou entre frames — ignora */ }
-}
-
-function syncMediaSessionState() {
-  if (!('mediaSession' in navigator)) return;
-  try { navigator.mediaSession.playbackState = currentAudio && !currentAudio.paused ? 'playing' : 'paused'; } catch {}
-  updatePositionState();
-}
-
-// BG-01 (16/12/2026 — "continuar tocando com a tela apagada"): o áudio
-// (elemento <audio> + MediaSession já implementado no MS-01) segue tocando
-// com a tela em descanso e os controles ficam na notificação/tela de
-// bloqueio. Refino: quando o sistema dorme a aba e ela volta, o Chrome
-// pode ter descartado a notificação (metadata/estado antigos). Ao ficar
-// visível de novo, reafirma metadata + estado + posição — sem pausar,
-// sem recomeçar e sem tocar o elemento de áudio.
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  if (!('mediaSession' in navigator)) return;
-  if (currentTrackMeta) {
-    try { updateMediaSessionMetadata(currentTrackMeta); } catch (e) { /* noop */ }
-  }
-  try { syncMediaSessionState(); } catch (e) { /* noop */ }
-});
 
 // ─── UI UPDATERS ───
-// P-06 (auditoria 04/12/2026): estado de erro persistente do player.
-// Antes, uma falha na preparação (áudio ausente, rede, álbum) deixava a UI
-// presa em "Carregando faixa..." — só um toast efêmero avisava o usuário.
-function showPlayerLoadError(err) {
-  const meta = err && err.trackMeta ? err.trackMeta : null;
-  try { setBuffering(false); } catch (e) { /* noop */ }
-  clearInterval(updateInterval);
-  if (els.title) {
-    els.title.textContent = meta && meta.title
-      ? meta.title
-      : 'Não foi possível carregar a faixa';
-  }
-  if (els.artist) {
-    els.artist.textContent = 'Falha ao carregar o áudio — tente novamente ou escolha outra faixa.';
-  }
-  if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
-  if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-  try { resetProgressUI(); } catch (e) { /* noop */ }
-  if (els.miniTitle) els.miniTitle.textContent = meta && meta.title ? meta.title : '—';
-  if (els.miniArtist) els.miniArtist.textContent = 'Falha ao carregar';
-}
-
 function updatePlayerUI(meta) {
   if (!meta) return;
-  // MS-02 (06/12/2026): a aba do navegador e a notificação mostram
-  // "Faixa — Joseph Matthos" em vez do estático "Tocando — Joseph Matthos".
-  document.title = `${meta.title || 'Faixa'} — Joseph Matthos`;
   const c = normalizeCoverUrl(meta.coverUrl);
   if (els.title) els.title.textContent = meta.title;
   if (els.artist) els.artist.textContent = `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
@@ -971,103 +622,29 @@ function updatePlayerUI(meta) {
   if (els.miniCover) els.miniCover.style.backgroundImage = `url('${c}')`;
   if (els.miniTitle) els.miniTitle.textContent = meta.title;
   if (els.miniArtist) els.miniArtist.textContent = meta.artist || 'Joseph Matthos';
-  // Espelho na aba Rádio (mesma faixa, cara de player).
-  const radioCoverEl = document.getElementById('radioCover');
-  if (radioCoverEl) radioCoverEl.src = c;
-  const radioTitleEl = document.getElementById('radioTitle');
-  if (radioTitleEl) radioTitleEl.textContent = meta.title;
-  const radioStatusEl = document.getElementById('radioStatus');
-  if (radioStatusEl) radioStatusEl.textContent = radioIsActive() && radioTrackTotal
-    ? `${meta.artist || 'Joseph Matthos'} · rádio com ${radioTrackTotal} faixas na fila`
-    : `${meta.artist || 'Joseph Matthos'} · ${meta.albumTitle || ''}`;
-  
-  // Atualiza o coração no miniplayer
-  const lk = getLikeState(`jm_like_${meta.id}`);
-  syncLikeUI(meta.id, lk);
-
-  const miniMuteBtn = document.getElementById('miniMuteBtn');
-  if (miniMuteBtn) {
-    const isMuted = currentAudio ? currentAudio.muted : false;
-    miniMuteBtn.innerHTML = isMuted
-      ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
-      : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
-  }
-  
-    const mt = document.getElementById('miniTime');
-  if (mt && currentAudio) {
-    mt.textContent = `${formatTime(currentAudio.currentTime || 0)} / ${formatTime(currentAudio.duration || 0)}`;
-  }
-  const lh = document.getElementById('lyricsHeadingTrack');
-  if (lh) lh.textContent = meta.title ? ` · ${meta.title}` : '';
-  updateLyricsHeaderActions(meta);
+  updateMediaSessionMetadata(meta);
 }
 function resetProgressUI() {
   if (els.progressFill) els.progressFill.style.width = '0%';
   if (els.currentTime) els.currentTime.textContent = '0:00';
   if (els.duration) els.duration.textContent = '0:00';
-  const mainRing = document.getElementById('progressRingCircle');
-  if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c; }
-  const miniRing = document.getElementById('miniProgressRingCircle');
-  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c; }
-  const radioFill = document.getElementById('radioProgressFill');
-  if (radioFill) radioFill.style.width = '0%';
-  const radioCur = document.getElementById('radioCurrentTime');
-  if (radioCur) radioCur.textContent = '0:00';
-  const radioDur = document.getElementById('radioDuration');
-  if (radioDur) radioDur.textContent = '0:00';
-  const radioBar = document.getElementById('radioProgressBar');
-  if (radioBar) {
-    radioBar.setAttribute('aria-valuenow', 0);
-    radioBar.setAttribute('aria-valuetext', '0:00 de 0:00');
-  }
-  if (els.progressBar) {
-    els.progressBar.setAttribute('aria-valuenow', 0);
-    els.progressBar.setAttribute('aria-valuetext', '0:00 de 0:00');
-  }
-}
-function updateProgressUI() {
-  if (!currentAudio) return;
-  const s = currentAudio.currentTime || 0;
-  const d = currentAudio.duration || 0;
-  const percent = d > 0 ? s / d : 0;
-  if (els.progressFill) els.progressFill.style.width = `${percent * 100}%`;
-  if (els.currentTime) els.currentTime.textContent = formatTime(s);
-  if (els.duration) els.duration.textContent = formatTime(d);
-  const mainRing = document.getElementById('progressRingCircle');
-  if (mainRing) { const c = 2 * Math.PI * 40; mainRing.style.strokeDashoffset = c - (percent * c); }
-  const miniRing = document.getElementById('miniProgressRingCircle');
-  if (miniRing) { const c = 2 * Math.PI * 22; miniRing.style.strokeDashoffset = c - (percent * c); }
-  // Espelho da aba Rádio.
-  const radioFill = document.getElementById('radioProgressFill');
-  if (radioFill) radioFill.style.width = `${percent * 100}%`;
-  const radioCur = document.getElementById('radioCurrentTime');
-  if (radioCur) radioCur.textContent = formatTime(s);
-  const radioDur = document.getElementById('radioDuration');
-  if (radioDur) radioDur.textContent = formatTime(d);
-  const radioBar = document.getElementById('radioProgressBar');
-  if (radioBar) {
-    radioBar.setAttribute('aria-valuenow', d > 0 ? Math.round(percent * 100) : 0);
-    radioBar.setAttribute('aria-valuetext', `${formatTime(s)} de ${formatTime(d)}`);
-  }
-  if (els.progressBar) {
-    els.progressBar.setAttribute('aria-valuenow', d > 0 ? Math.round(percent * 100) : 0);
-    els.progressBar.setAttribute('aria-valuetext', `${formatTime(s)} de ${formatTime(d)}`);
-  }
-    const mt = document.getElementById('miniTime');
-  if (mt) mt.textContent = `${formatTime(s)} / ${formatTime(d)}`;
 }
 function attemptPlay(audioEl) {
   if (!audioEl || !audioEl.src) return Promise.resolve({ started: false, reason: 'no-src' });
   if (!audioEl.paused) return Promise.resolve({ started: true, reason: 'already-playing' });
   let playPromise;
-  try { playPromise = audioEl.play(); }
-  catch (syncErr) {
+  try {
+    playPromise = audioEl.play();
+  } catch (syncErr) {
     console.error('[player] play() lançou sincronamente:', syncErr);
     showToast('Não foi possível iniciar a reprodução.');
     return Promise.resolve({ started: false, reason: 'failed' });
   }
   if (!playPromise || typeof playPromise.then !== 'function') {
-    return Promise.resolve({ started: !audioEl.paused, reason: audioEl.paused ? 'play-no-promise' : 'started' });
+    return Promise.resolve({
+      started: !audioEl.paused,
+      reason: audioEl.paused ? 'play-no-promise' : 'started'
+    });
   }
   return playPromise
     .then(() => ({ started: true, reason: 'started' }))
@@ -1080,108 +657,41 @@ function attemptPlay(audioEl) {
     });
 }
 
-// ─── LYR-01: LETRA SINCRONIZADA ───
-function renderLyrics(meta) {
-  // HAB-01 (16/12/2026): o cabeçalho da aba Letra mostra o título da faixa atual.
-  const lyricsHeading = document.getElementById('lyricsHeadingTrack');
-  if (lyricsHeading) lyricsHeading.textContent = meta?.title ? ` · ${meta.title}` : '';
-  const container = document.getElementById('lyricsContent');
-  if (!container) return;
-  const lyrics = Array.isArray(meta?.lyrics) ? meta.lyrics : [];
-  if (!lyrics.length) {
-    container.innerHTML = '<p class="lyrics-empty">Nenhuma letra cadastrada.</p>';
-    return;
-  }
-  container.innerHTML = lyrics.map((line, i) =>
-    `<button type="button" class="lyric-line" data-lyric-index="${i}" data-lyric-time="${Number(line?.time) || 0}">${esc(line?.text)}</button>`
-  ).join('');
-  syncLyricsHighlight();
-}
-
-// Destaca a linha da letra correspondente ao tempo atual do áudio.
-// Letras sem timestamp (time=null → data-lyric-time=0) não são destacadas:
-// sem marcação de tempo não há como saber qual linha toca em cada momento.
-function syncLyricsHighlight() {
-  const container = document.getElementById('lyricsContent');
-  if (!container) return;
-  const lines = container.querySelectorAll('.lyric-line');
-  if (!lines.length) return;
-  const lyrics = Array.isArray(currentTrackMeta?.lyrics) ? currentTrackMeta.lyrics : [];
-  const hasTimestamps = lyrics.some((l) => (Number(l?.time) || 0) > 0);
-  const t = currentAudio?.currentTime || 0;
-  let active = -1;
-  if (hasTimestamps) {
-    for (let i = 0; i < lyrics.length && i < lines.length; i++) {
-      if ((Number(lyrics[i]?.time) || 0) <= t) active = i;
-      else break;
-    }
-  }
-  lines.forEach((line, i) => line.classList.toggle('active', i === active));
-  if (active >= 0 && lines[active].scrollIntoView) {
-    try { lines[active].scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { /* ignora */ }
-  }
-}
-
 // ─── AUDIO LISTENERS ───
 function attachPlaybackListeners(a) {
   a.addEventListener('play', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
-    const radioPlayIcon = document.getElementById('radioPlayIcon');
-    if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
     clearInterval(updateInterval);
-    updateInterval = setInterval(() => { if (a !== currentAudio) return; updateProgressUI(); }, 250);
-    syncMediaSessionState(); // MS-01: notificação vira "tocando" + posição
+    updateInterval = setInterval(() => {
+      if (a !== currentAudio) return;
+      const s = a.currentTime || 0, d = a.duration || 0;
+      if (els.progressFill) els.progressFill.style.width = `${d > 0 ? Math.min(100, (s/d)*100) : 0}%`;
+      if (els.currentTime) els.currentTime.textContent = formatTime(s);
+      if (els.duration) els.duration.textContent = formatTime(d);
+    }, 250);
   });
   a.addEventListener('pause', () => {
     if (a !== currentAudio) return;
     if (els.playIcon) els.playIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     if (els.miniPlayBtn) els.miniPlayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-    const radioPlayIcon = document.getElementById('radioPlayIcon');
-    if (radioPlayIcon) radioPlayIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
     clearInterval(updateInterval);
     setBuffering(false);
-    try { updateProgressUI(); } catch (e) { console.warn(e); }
-    syncMediaSessionState(); // MS-01: notificação vira "pausado" + posição
   });
-  a.addEventListener('loadedmetadata', () => { if (a === currentAudio) { if (els.duration) els.duration.textContent = formatTime(a.duration); updateProgressUI(); updatePositionState(); } });
-  a.addEventListener('seeked', () => { if (a === currentAudio) { updateProgressUI(); updatePositionState(); try { syncLyricsHighlight(); } catch (e) { console.warn(e); } } }); // MS-01 + LYR-01
-  a.addEventListener('ratechange', () => { if (a === currentAudio) updatePositionState(); }); // MS-01
-  a.addEventListener('timeupdate', () => { // LYR-01: mantém a letra sincronizada com a reprodução
-    if (a !== currentAudio) return;
-    try { syncLyricsHighlight(); } catch (e) { console.warn(e); }
-  });
+  a.addEventListener('loadedmetadata', () => { if (a === currentAudio && els.duration) els.duration.textContent = formatTime(a.duration); });
   a.addEventListener('ended', () => { if (a === currentAudio) window.playerNext(true); });
   a.addEventListener('waiting', () => { if (a === currentAudio) setBuffering(true); });
-  a.addEventListener('playing', () => { if (a === currentAudio) { setBuffering(false); radioSkipStreak = 0; } });
+  a.addEventListener('playing', () => { if (a === currentAudio) setBuffering(false); });
   a.addEventListener('canplay', () => { if (a === currentAudio) setBuffering(false); });
   a.addEventListener('stalled', () => { if (a === currentAudio) { console.warn('[player] Stream stalled'); setBuffering(true); } });
   a.addEventListener('error', () => {
     if (a !== currentAudio) return;
     const code = a.error?.code || 0;
     setBuffering(false);
-    if (code === 2) { console.warn('[player] Erro de rede (transitório):', a.error); showToast('Conexão instável.'); return; }
-    // RAD-01 v3: na rádio, faixa sem áudio completo → stream responde 404 →
-    // o áudio dispara MEDIA_ERR_SRC_NOT_SUPPORTED. Pula para OUTRA faixa da
-    // própria rádio em vez de travar (nunca toca prévia). Sem mutar o
-    // contexto/shuffle — só escolhe outra origem e toca.
-    if (radioIsActive() && currentPlaybackContext?.type === 'radio' && Array.isArray(currentPlaybackContext.tracks) && currentPlaybackContext.tracks.length > 1) {
-      radioSkipStreak++;
-      const broken = String(currentTrackId || '');
-      const pool = currentPlaybackContext.tracks.filter(t => String(t.id) !== broken);
-      if (radioSkipStreak >= RADIO_MAX_SKIP_STREAK || !pool.length) {
-        setRadioMode(false);
-        radioTrackTotal = 0;
-        renderRadioTab('idle');
-        showToast('Rádio encerrada: muitas faixas sem áudio completo.');
-        return;
-      }
-      showToast('Faixa sem áudio completo — pulando…');
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (pick?.id) {
-        playTrack(String(pick.id), { contextHint: currentPlaybackContext, navigationToken: ++navigationRequestId });
-      }
+    if (code === 2) {
+      console.warn('[player] Erro de rede (transitório):', a.error);
+      showToast('Conexão instável.');
       return;
     }
     console.warn(`[player] Erro de mídia (code=${code}):`, a.error);
@@ -1196,10 +706,6 @@ function attachPlaybackListeners(a) {
 async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback = true }) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   let createdAudio = null;
-  // P-06 (auditoria 04/12/2026): em caso de falha, a meta já buscada é
-  // anexada ao erro para que a UI mostre o título real em vez de ficar
-  // presa em "Carregando faixa...".
-  let trackMeta = null;
   try {
     const res = await fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { signal });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1209,38 +715,43 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
     if (!meta.ok || !isValidTrack(meta)) throw new Error(meta.error || 'Dados inválidos.');
     if (normalizeTrackId(meta.id) !== trackId) throw new Error('ID incompatível.');
 
-    trackMeta = { ...meta, coverUrl: normalizeCoverUrl(meta.coverUrl) };
-    // LYR-01 (05/12/2026): preserva a letra vinda da API no meta do player.
-    // O spread acima já a copia; o guard explícito documenta o contrato e
-    // mantém a letra caso o spread seja substituído por campos nomeados.
-    if (Array.isArray(meta.lyrics)) trackMeta.lyrics = meta.lyrics;
+    const trackMeta = { ...meta, coverUrl: normalizeCoverUrl(meta.coverUrl) };
     let playbackContext = null;
 
-    if (contextHint && isValidPlaybackContext(contextHint)) {
+    if (contextHint) {
       const ct = contextHint.tracks.find(t => String(t.id) === String(trackId));
       if (ct) {
         playbackContext = contextHint;
         trackMeta.coverUrl = normalizeCoverUrl(ct.coverUrl, trackMeta.coverUrl);
         if (ct.albumTitle) trackMeta.albumTitle = ct.albumTitle;
-      } else console.warn('[player] contextHint não contém a faixa; buscando álbum.');
-    } else if (contextHint) {
-      console.warn('[player] contextHint inválido; ignorado.');
+      } else {
+        console.warn('[player] contextHint não contém a faixa; buscando álbum.');
+      }
     }
 
+    // TBD backend: 404 do álbum → fallback single. Requer contrato verificado
+    // de que /api/stream?trackId= revalida autorização independentemente.
     if (!playbackContext && allowAlbumFallback) {
       const albumId = normalizeTrackId(meta.albumId);
       if (albumId) {
         try {
-          const ar = await fetch(`/api/public?album=${encodeURIComponent(albumId)}`, { signal });
+          const ar = await fetch(`/api/public?album=${encodeURIComponent(albumId)}&t=${Date.now()}`, { signal });
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-          if (ar.status === 404) throw new AlbumError('Álbum não encontrado.', 'not-found');
-          else if (ar.status === 401 || ar.status === 403) throw new AlbumError('Acesso negado ao álbum.', 'auth');
-          else if (ar.status === 429) throw new AlbumError('Muitas requisições. Tente novamente.', 'rate-limit');
-          else if (ar.status >= 500) throw new AlbumError(`Servidor de álbum indisponível (HTTP ${ar.status}).`, 'server');
-          else if (!ar.ok) throw new AlbumError(`Erro HTTP ${ar.status} no álbum.`, 'server');
-          else {
+
+          if (ar.status === 404) {
+            throw new AlbumError('Álbum não encontrado.', 'not-found');
+          } else if (ar.status === 401 || ar.status === 403) {
+            throw new AlbumError('Acesso negado ao álbum.', 'auth');
+          } else if (ar.status === 429) {
+            throw new AlbumError('Muitas requisições. Tente novamente.', 'rate-limit');
+          } else if (ar.status >= 500) {
+            throw new AlbumError(`Servidor de álbum indisponível (HTTP ${ar.status}).`, 'server');
+          } else if (!ar.ok) {
+            throw new AlbumError(`Erro HTTP ${ar.status} no álbum.`, 'server');
+          } else {
             const ad = await ar.json();
             if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
             if (!ad.ok) {
               const code = typeof ad.code === 'string' ? ad.code : '';
               if (code === 'ALBUM_NOT_FOUND') throw new AlbumError('Álbum não encontrado.', 'not-found');
@@ -1248,10 +759,12 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
               console.warn('[player] ok:false com código não reconhecido; fallback bloqueado:', ad);
               throw new AlbumError(ad.error || 'Álbum indisponível.', 'unknown');
             }
+
             if (!ad.album) throw new AlbumError('Álbum ausente na resposta.', 'integrity');
             if (normalizeTrackId(ad.album.id) !== albumId) throw new AlbumError('ID do álbum incompatível.', 'integrity');
             if (typeof ad.album.title !== 'string' || !ad.album.title.trim()) throw new AlbumError('Álbum sem título.', 'integrity');
             if (!Array.isArray(ad.tracks)) throw new AlbumError('Álbum sem lista de faixas.', 'integrity');
+
             const ac = normalizeCoverUrl(ad.album.coverUrl);
             const seen = new Set();
             const tracks = [];
@@ -1265,8 +778,12 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
               seen.add(tid);
               tracks.push({ ...t, coverUrl: ac });
             }
-            if (invalid > 0) throw new AlbumError(`Álbum contém ${invalid} faixa(s) inválida(s)/duplicada(s).`, 'integrity');
-            if (!tracks.some(t => String(t.id) === trackId)) throw new AlbumError('Faixa ausente no álbum retornado.', 'integrity');
+            if (invalid > 0) {
+              throw new AlbumError(`Álbum contém ${invalid} faixa(s) inválida(s)/duplicada(s).`, 'integrity');
+            }
+            if (!tracks.some(t => String(t.id) === trackId)) {
+              throw new AlbumError('Faixa ausente no álbum retornado.', 'integrity');
+            }
             trackMeta.coverUrl = ac;
             playbackContext = { type: 'album', id: ad.album.id, name: ad.album.title, coverUrl: ac, tracks };
           }
@@ -1288,6 +805,7 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
     const audioReady = new Promise((resolve, reject) => {
       let done = false;
       let tid = null;
+
       const cleanup = () => {
         if (done) return false;
         done = true;
@@ -1297,15 +815,20 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
         if (signal) signal.removeEventListener('abort', onAbort);
         return true;
       };
+
       const succeed = () => { if (cleanup()) resolve(); };
       const fail = (error) => { if (cleanup()) reject(error); };
+
       const onCanPlay = () => succeed();
       const onError = () => fail(new Error('Falha ao carregar áudio.'));
       const onAbort = () => fail(new DOMException('Aborted', 'AbortError'));
+
       failAudioReady = fail;
+
       createdAudio.addEventListener('canplay', onCanPlay);
       createdAudio.addEventListener('error', onError);
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
       tid = setTimeout(() => fail(new Error('Timeout ao carregar áudio.')), AUDIO_PREPARE_TIMEOUT_MS);
     });
 
@@ -1313,25 +836,27 @@ async function prepareTrack(trackId, { contextHint, signal, allowAlbumFallback =
       createdAudio.src = `/api/stream?trackId=${encodeURIComponent(trackId)}&t=${Date.now()}`;
       createdAudio.load();
     } catch (loadErr) {
-      if (failAudioReady) { failAudioReady(loadErr); try { await audioReady; } catch {} }
+      // v32.9: failAudioReady executa cleanup, await consome rejeição (evita unhandledrejection)
+      if (failAudioReady) {
+        failAudioReady(loadErr);
+        try { await audioReady; } catch {}
+      }
       throw loadErr;
     }
 
     await audioReady;
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
     return { audio: createdAudio, trackId, trackMeta, playbackContext };
   } catch (e) {
     if (createdAudio) safeDisposeAudio(createdAudio);
-    if (trackMeta) e.trackMeta = trackMeta;
     throw e;
   }
 }
 
 // ─── FASE 2: COMMIT ───
-async function commitTrack(prepared, autoplay, operationId, navigationToken, restoreId, ownerToken) {
+async function commitTrack(prepared, autoplay, operationId, navigationToken, restoreId) {
   const isCurrentOp = () =>
     operationId === commitRequestId &&
-    isPlaybackOwner(operationId, ownerToken) &&
     (navigationToken === null || navigationToken === navigationRequestId);
 
   if (!isCurrentOp()) {
@@ -1358,65 +883,56 @@ async function commitTrack(prepared, autoplay, operationId, navigationToken, res
     currentTrackId = prepared.trackId;
     currentTrackMeta = prepared.trackMeta;
     currentPlaybackContext = prepared.playbackContext || {
-      type: 'single', id: prepared.trackId, name: prepared.trackMeta.title,
-      coverUrl: prepared.trackMeta.coverUrl, tracks: [prepared.trackMeta]
+      type: 'single',
+      id: prepared.trackId,
+      name: prepared.trackMeta.title,
+      coverUrl: prepared.trackMeta.coverUrl,
+      tracks: [prepared.trackMeta]
     };
     stateSwapped = true;
 
-    try { attachPlaybackListeners(currentAudio); } catch (e) { console.warn(e); }
-    try { setBuffering(false); } catch (e) { console.warn(e); }
-    try { updatePlayerUI(currentTrackMeta); } catch (e) { console.warn(e); }
-    try { renderLyrics(currentTrackMeta); } catch (e) { console.warn(e); } // LYR-01: renderiza a letra da faixa
-    try { resetProgressUI(); } catch (e) { console.warn(e); }
-    try { renderCurrentCatalog(prepared.trackId); } catch (e) { console.warn(e); }
-    // O mini-player aparece no ato quando a reprodução começa fora da aba player
-    // (ex.: rádio) — antes ele só era exibido ao trocar de aba.
-    if (els.miniPlayer && currentTrackId) {
-      const activeTab = document.querySelector('.mobile-tab.active')?.dataset.tab;
-      els.miniPlayer.style.display = activeTab && activeTab !== 'player' ? 'flex' : 'none';
-    }
+    try { attachPlaybackListeners(currentAudio); } catch (e) { console.warn('[player] attachPlaybackListeners:', e); }
+    try { setBuffering(false); } catch (e) { console.warn('[player] setBuffering:', e); }
+    try { updatePlayerUI(currentTrackMeta); } catch (e) { console.warn('[player] updatePlayerUI:', e); }
+    try { resetProgressUI(); } catch (e) { console.warn('[player] resetProgressUI:', e); }
+    try { renderCurrentCatalog(prepared.trackId); } catch (e) { console.warn('[player] renderCurrentCatalog:', e); }
 
     if (!autoplay) {
       releaseAndDisposeSnapshot(snapshot);
       return { committed: true, playbackStarted: false, reason: 'no-autoplay' };
     }
 
-    manualPauseOperationId = 0;
     const playResult = await attemptPlay(currentAudio);
 
     if (!isCurrentOp()) {
-      const opCurrent = operationId === commitRequestId && isPlaybackOwner(operationId, ownerToken);
+      const opCurrent = operationId === commitRequestId;
       const ownsAudio = currentAudio === prepared.audio;
+
       if (opCurrent && ownsAudio) {
         const invalidated = prepared.audio;
-        const rb = await restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerToken);
+        await restorePlaybackSnapshot(snapshot, operationId, restoreId);
         safeDisposeAudio(invalidated);
-        return { committed: false, playbackStarted: false, reason: rb.restored ? 'nav-invalidated' : 'nav-invalidated-restore-revoked' };
+        return { committed: false, playbackStarted: false, reason: 'nav-invalidated' };
       }
+
       safeDisposeAudio(prepared.audio);
       releaseAndDisposeSnapshot(snapshot);
       return { committed: false, playbackStarted: false, reason: 'superseded-commit' };
     }
 
-    if (!playResult.started && manualPauseOperationId === operationId) {
-      releaseAndDisposeSnapshot(snapshot);
-      return { committed: true, playbackStarted: false, reason: 'manual-pause' };
-    }
-
     if (!playResult.started && playResult.reason !== 'not-allowed') {
       const failedAudio = currentAudio;
-      const rb = await restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerToken);
+      await restorePlaybackSnapshot(snapshot, operationId, restoreId);
       safeDisposeAudio(failedAudio);
-      return { committed: false, playbackStarted: false, reason: rb.restored ? playResult.reason : 'rollback-revoked' };
+      return { committed: false, playbackStarted: false, reason: playResult.reason };
     }
 
     releaseAndDisposeSnapshot(snapshot);
     return { committed: true, playbackStarted: playResult.started, reason: playResult.reason };
   } catch (err) {
-    if (stateSwapped && operationId === commitRequestId && isPlaybackOwner(operationId, ownerToken) && currentAudio === prepared.audio) {
+    if (stateSwapped && operationId === commitRequestId && currentAudio === prepared.audio) {
       try {
-        const rb = await restorePlaybackSnapshot(snapshot, operationId, restoreId, ownerToken);
-        if (!rb.restored) console.warn('[player] Rollback revogado:', rb.reason);
+        await restorePlaybackSnapshot(snapshot, operationId, restoreId);
       } catch (restoreErr) {
         console.error('[player] Falha no rollback:', restoreErr);
       } finally {
@@ -1436,9 +952,8 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
   if (!trackId) return { committed: false, playbackStarted: false, reason: 'invalid-id' };
 
   const operationId = ++commitRequestId;
-  const reqId = ++playbackRequestId;
   const restoreId = ++activeRestoreId;
-  const ownerToken = takePlaybackOwnership(operationId);
+  const reqId = ++playbackRequestId;
   const ctrl = createPlaybackRequest();
 
   let prepared = null;
@@ -1446,33 +961,31 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
     prepared = await prepareTrack(trackId, { contextHint, signal: ctrl.signal, allowAlbumFallback });
   } catch (err) {
     if (err.name === 'AbortError') return { committed: false, playbackStarted: false, reason: 'aborted' };
-    if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
+    if (operationId !== commitRequestId || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
 
     if (err.name === 'AlbumError') {
-      if (NON_FALLBACK_ALBUM_REASONS.has(err.reason)) { showPlayerLoadError(err); showToast(err.message); return { committed: false, playbackStarted: false, reason: 'album-' + err.reason }; }
+      if (NON_FALLBACK_ALBUM_REASONS.has(err.reason)) {
+        showToast(err.message);
+        return { committed: false, playbackStarted: false, reason: 'album-' + err.reason };
+      }
       showToast(`${err.message} Tocando faixa individual.`);
       try {
         prepared = await prepareTrack(trackId, { contextHint: null, signal: ctrl.signal, allowAlbumFallback: false });
       } catch (retryErr) {
         if (retryErr.name === 'AbortError') return { committed: false, playbackStarted: false, reason: 'aborted' };
-        if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
+        if (operationId !== commitRequestId || reqId !== playbackRequestId) return { committed: false, playbackStarted: false, reason: 'superseded' };
         console.error('[player] Retry single falhou:', retryErr);
-        showPlayerLoadError(retryErr);
         showToast('Não foi possível carregar a faixa.');
         return { committed: false, playbackStarted: false, reason: 'prepare-failed' };
       }
     } else {
-      if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) {
-        return { committed: false, playbackStarted: false, reason: 'superseded' };
-      }
       console.error('[player] Falha na preparação:', err);
-      showPlayerLoadError(err);
       showToast(err.message || 'Não foi possível preparar a faixa.');
       return { committed: false, playbackStarted: false, reason: 'prepare-failed' };
     }
   }
 
-  if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) {
+  if (operationId !== commitRequestId || reqId !== playbackRequestId) {
     if (prepared?.audio) safeDisposeAudio(prepared.audio);
     return { committed: false, playbackStarted: false, reason: 'superseded' };
   }
@@ -1483,13 +996,13 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
 
   let result;
   try {
-    result = await commitTrack(prepared, true, operationId, navigationToken, restoreId, ownerToken);
+    result = await commitTrack(prepared, true, operationId, navigationToken, restoreId);
   } catch (commitErr) {
     console.error('[player] Commit falhou (tratado):', commitErr);
     return { committed: false, playbackStarted: false, reason: 'commit-failed' };
   }
 
-  if (operationId !== commitRequestId || !isPlaybackOwner(operationId, ownerToken) || reqId !== playbackRequestId) {
+  if (operationId !== commitRequestId || reqId !== playbackRequestId) {
     return { committed: false, playbackStarted: false, reason: 'superseded' };
   }
   if (result.committed && currentTrackId === trackId) {
@@ -1500,33 +1013,48 @@ async function playTrackInternal(trackId, { contextHint = null, allowAlbumFallba
 }
 
 async function playTrack(trackId, options = {}) {
-  try { return await playTrackInternal(trackId, options); }
-  catch (err) {
+  try {
+    return await playTrackInternal(trackId, options);
+  } catch (err) {
     console.error('[player] Falha inesperada em playTrack:', err);
     return { committed: false, playbackStarted: false, reason: 'unexpected-error' };
   }
 }
 
 // ─── CONTROLES PÚBLICOS ───
-window.playerPlay = () => requestTogglePlay();
+window.playerPlay = () => {
+  if (!currentAudio || !currentAudio.src) {
+    if (currentTrackId) playTrack(currentTrackId);
+    return;
+  }
+  if (!currentAudio.paused) {
+    currentAudio.pause();
+    if (playbackAbortController) { try { playbackAbortController.abort(); } catch {} }
+    return;
+  }
+  attemptPlay(currentAudio);
+};
+
+function contextKey(ctx) {
+  return ctx ? `${ctx.type}:${ctx.id}` : null;
+}
 
 window.tocarMusicaDaLista = async (id, mode = 'user') => {
   id = normalizeTrackId(id);
   if (!id) return false;
+
   const navId = ++navigationRequestId;
   const inCatalog = selectedCatalogContext?.tracks?.some(t => String(t.id) === id);
   const contextHint = inCatalog ? selectedCatalogContext : null;
+
   const ctxBeforeKey = contextKey(currentPlaybackContext);
   const result = await playTrack(id, { contextHint, navigationToken: navId });
   if (!shouldAdvanceQueue(result)) return false;
+
   const ctxAfterKey = contextKey(currentPlaybackContext);
   const contextChanged = ctxBeforeKey !== ctxAfterKey;
-  if (mode === 'user' || contextChanged) initShuffleState(currentPlaybackContext, id);
-  // O usuário escolheu algo no catálogo: sai do modo rádio.
-  if (currentPlaybackContext?.type !== 'radio' && radioIsActive()) {
-    setRadioMode(false);
-    radioTrackTotal = 0;
-    renderRadioTab('idle');
+  if (mode === 'user' || contextChanged) {
+    initShuffleState(currentPlaybackContext, id);
   }
   return true;
 };
@@ -1545,15 +1073,13 @@ window.playerNext = async (isAuto = false) => {
   }
 
   if (shuffleEnabled) {
-    if (!shuffleQueueMatchesContext()) initShuffleState(currentPlaybackContext, currentTrackId);
     if (!isAuto && shuffleHistoryIndex < shuffleHistory.length - 1) {
-      const queueVersion = shuffleQueueVersion;
       const ti = shuffleHistoryIndex + 1;
       const tid = shuffleHistory[ti];
       const navId = ++navigationRequestId;
       const result = await playTrack(String(tid), { contextHint: currentPlaybackContext, navigationToken: navId });
       if (navId !== navigationRequestId) return;
-      if (shouldAdvanceQueue(result) && shuffleQueueMatchesContext(queueVersion)) shuffleHistoryIndex = ti;
+      if (shouldAdvanceQueue(result)) shuffleHistoryIndex = ti;
       return;
     }
     if (shuffleHistoryIndex < shuffleHistory.length - 1) {
@@ -1562,21 +1088,19 @@ window.playerNext = async (isAuto = false) => {
     if (shuffleQueue.length === 0) {
       if (repeatMode === 'all' || !isAuto) {
         shuffleQueue = generateShuffleQueue(currentPlaybackContext.tracks, currentTrackId);
-        ++shuffleQueueVersion;
       } else {
         if (currentAudio) currentAudio.pause();
         return;
       }
     }
-    const queueVersion = shuffleQueueVersion;
     if (shuffleQueue.length > 0) {
       const ni = shuffleQueue[0];
       const nt = currentPlaybackContext.tracks[ni];
-      if (!nt) { shuffleQueue.shift(); ++shuffleQueueVersion; return; }
+      if (!nt) { shuffleQueue.shift(); return; }
       const navId = ++navigationRequestId;
       const result = await playTrack(String(nt.id), { contextHint: currentPlaybackContext, navigationToken: navId });
       if (navId !== navigationRequestId) return;
-      if (shouldAdvanceQueue(result) && shuffleQueueMatchesContext(queueVersion)) {
+      if (shouldAdvanceQueue(result)) {
         shuffleQueue.shift();
         shuffleHistory.push(String(nt.id));
         shuffleHistoryIndex = shuffleHistory.length - 1;
@@ -1606,15 +1130,13 @@ window.playerPrev = async () => {
   if (!currentPlaybackContext?.tracks || currentPlaybackContext.tracks.length === 0) return;
 
   if (shuffleEnabled) {
-    if (!shuffleQueueMatchesContext()) initShuffleState(currentPlaybackContext, currentTrackId);
-    const queueVersion = shuffleQueueVersion;
     if (shuffleHistoryIndex > 0) {
       const ti = shuffleHistoryIndex - 1;
       const tid = shuffleHistory[ti];
       const navId = ++navigationRequestId;
       const result = await playTrack(String(tid), { contextHint: currentPlaybackContext, navigationToken: navId });
       if (navId !== navigationRequestId) return;
-      if (shouldAdvanceQueue(result) && shuffleQueueMatchesContext(queueVersion)) shuffleHistoryIndex = ti;
+      if (shouldAdvanceQueue(result)) shuffleHistoryIndex = ti;
     }
     return;
   }
@@ -1631,697 +1153,19 @@ window.playerPrev = async () => {
 window.toggleShuffle = () => {
   shuffleEnabled = !shuffleEnabled;
   if (shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, currentTrackId);
-  else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; shuffleQueueContextKey = null; ++shuffleQueueVersion; }
-  syncShuffleRepeatButtons();
+  else { shuffleQueue = []; shuffleHistory = []; shuffleHistoryIndex = -1; }
+  const b = document.getElementById('shuffleBtn');
+  if (b) { b.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; b.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
   showToast(shuffleEnabled ? 'Aleatório ativado' : 'Aleatório desativado');
 };
 window.toggleRepeat = () => {
   if (repeatMode === 'off') repeatMode = 'all';
   else if (repeatMode === 'all') repeatMode = 'one';
   else repeatMode = 'off';
-  syncShuffleRepeatButtons();
+  const b = document.getElementById('repeatBtn');
+  if (b) { b.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; b.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
   showToast(`Repetição: ${repeatMode === 'off' ? 'Desligada' : repeatMode === 'all' ? 'Álbum' : 'Música'}`);
 };
-
-function syncShuffleRepeatButtons() {
-  const sh = els.shuffleBtn || document.getElementById('shuffleBtn');
-  const rp = els.repeatBtn || document.getElementById('repeatBtn');
-  if (sh) { sh.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; sh.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
-  if (rp) { rp.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; rp.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
-  syncRadioControls();
-}
-
-// ─── RÁDIO (aba dedicada) ───
-// A rádio é um modo sobre o motor do player: o contexto de reprodução
-// passa a ser a discografia inteira com shuffle ligado e repeat 'all' —
-// a fila embaralhada recomeça sozinha e nunca para. Os controles da aba
-// espelham os da aba player (mesmo áudio, mesmos next/prev).
-const RADIO_ACTIVE_KEY = 'radio_active';
-let radioActive = false;
-let radioPlanCache = null; // 'premium' | 'free' | null
-let radioTrackTotal = 0;
-let radioStarting = false;
-// RAD-01 v3: sequência de faixas sem áudio completo puladas sem nenhuma
-// reprodução bem-sucedida entre elas — guarda contra fila inteira quebrada.
-let radioSkipStreak = 0;
-const RADIO_MAX_SKIP_STREAK = 10;
-
-function radioIsActive() {
-  if (radioActive) return true;
-  try { return sessionStorage.getItem(RADIO_ACTIVE_KEY) === 'true'; } catch { return false; }
-}
-function setRadioMode(on) {
-  radioActive = Boolean(on);
-  try {
-    if (on) sessionStorage.setItem(RADIO_ACTIVE_KEY, 'true');
-    else sessionStorage.removeItem(RADIO_ACTIVE_KEY);
-  } catch {}
-}
-function fetchRadioPlan() {
-  if (radioPlanCache) return Promise.resolve(radioPlanCache);
-  return fetch('/api/auth?action=me', { credentials: 'include' })
-    .then(r => r.json())
-    .then(j => {
-      const p = String(j?.plan || '').trim().toLowerCase();
-      radioPlanCache = (j?.ok && (p === 'premium' || p === 'anual')) ? 'premium' : 'free';
-      return radioPlanCache;
-    })
-    .catch(() => null);
-}
-async function buildRadioTracks() {
-  // RAD-01 v3 (06/12/2026 — deploy parcial detectado em produção): 1ª fonte
-  // é o SERVIDOR — ?radio=1 devolve a fila já filtrada (só faixas com áudio
-  // completo). API velha não tem radioTracks e cai no catálogo abaixo; com
-  // isso o front novo nunca morre com "Nenhuma faixa" só porque o backend
-  // não foi publicado junto.
-  try {
-    const rr = await fetch('/api/public?radio=1');
-    if (rr.ok) {
-      const rj = await rr.json();
-      if (rj?.ok && Array.isArray(rj.radioTracks)) {
-        const covers = rj.covers || {};
-        return rj.radioTracks.map(t => ({
-          ...t,
-          coverUrl: normalizeCoverUrl(covers[t.albumId], '')
-        }));
-      }
-    }
-  } catch (e) {
-    console.warn('[radio] ?radio=1 indisponível — usando o catálogo:', e?.message);
-  }
-  const ctrl = createCatalogRequest();
-  const res = await fetch('/api/public', { signal: ctrl.signal });
-  if (!res.ok) throw new Error('Não foi possível carregar a discografia.');
-  const data = await res.json();
-  if (!data?.ok || !Array.isArray(data.albums)) throw new Error('Discografia indisponível.');
-  const map = new Map();
-  // A API não projeta capa por faixa (só por álbum), então cada faixa recebe
-  // a capa do SEU álbum de origem — o mesmo padrão usado nas playlists.
-  data.albums.forEach(al => (Array.isArray(al?.tracks) ? al.tracks : []).forEach(t => {
-    const id = normalizeTrackId(t?.id);
-    if (id && !map.has(id)) map.set(id, { ...t, coverUrl: normalizeCoverUrl(al.coverUrl, '') });
-  }));
-  // RAD-01 v2/v3: com flag (API nova), filtro ESTRITO — só faixa com áudio
-  // completo entra na fila.
-  // RAD-03 (16/12/2026 — "rádio somente com os áudios da pasta premium/ do
-  // R2"): SEM flag nenhuma no catálogo NÃO se enfileira mais tudo às cegas —
-  // a rádio é benefício premium e só pode tocar áudio completo da pasta
-  // premium/. Sem a flag o front não tem como garantir isso → fila vazia
-  // (fail-closed). O /api/public?radio=1 (1ª fonte, server-side) já devolve
-  // a fila correta mesmo com o catálogo sem flags, então este caso só
-  // acontece se a API estiver muito antiga — e aí a rádio prefere não
-  // tocar a errar.
-  const all = Array.from(map.values());
-  const anyFlag = all.some(t => typeof t.hasFullAudio === 'boolean');
-  if (!anyFlag) {
-    console.warn('[radio] Catálogo sem hasFullAudio — impossível garantir áudio da pasta premium/. Fila vazia.');
-    return [];
-  }
-  return all.filter(t => t.hasFullAudio === true);
-}
-function syncRadioControls() {
-  const sh = document.getElementById('radioShuffleBtn');
-  const rp = document.getElementById('radioRepeatBtn');
-  if (sh) { sh.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)'; sh.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false'); }
-  if (rp) { rp.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)'; rp.setAttribute('aria-pressed', repeatMode !== 'off' ? 'true' : 'false'); }
-}
-function renderRadioTab(state) {
-  const section = document.getElementById('tab-radio');
-  const actions = document.getElementById('radioTabActions');
-  const info = document.getElementById('radioQueueInfo');
-  if (!section || !actions) return;
-  if (!actions.dataset.bound) {
-    actions.dataset.bound = '1';
-    actions.addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      if (btn.id === 'radioStartBtn' || btn.id === 'radioRestartBtn') startRadio();
-      else if (btn.id === 'radioStopBtn') stopRadio();
-    });
-  }
-  section.classList.toggle('is-radio-idle', state ? state !== 'active' && state !== 'loading' : !radioIsActive());
-  if (state === 'premium') {
-    actions.innerHTML = '<p class="radio-premium-msg">A Rádio Joseph Matthos é exclusiva para assinantes Premium.<br><a href="/#planos">Ver planos</a></p>';
-    if (info) info.textContent = '';
-    return;
-  }
-  if (state === 'loading') {
-    actions.innerHTML = '<button class="radio-tab-btn" type="button" disabled>Montando a rádio…</button>';
-    if (info) info.textContent = 'Embaralhando toda a discografia…';
-    return;
-  }
-  if (state ? state === 'active' : radioIsActive()) {
-    actions.innerHTML =
-      '<button class="radio-tab-btn" type="button" id="radioRestartBtn"><span aria-hidden="true">↻</span> Reiniciar</button>' +
-      '<button class="radio-tab-btn radio-tab-btn--danger" type="button" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>';
-    if (info) info.textContent = radioTrackTotal
-      ? ``
-      : '';
-  } else {
-    actions.innerHTML = '<button class="radio-tab-btn radio-tab-btn--start" type="button" id="radioStartBtn"><span aria-hidden="true">▶</span> Iniciar rádio</button>';
-    if (info) info.textContent = '';
-  }
-  syncRadioControls();
-}
-async function startRadio() {
-  if (radioStarting) return;
-  radioStarting = true;
-  try {
-    renderRadioTab('loading');
-    const plan = await fetchRadioPlan();
-    if (plan === 'free') { setRadioMode(false); renderRadioTab('premium'); return; }
-    if (plan !== 'premium') { renderRadioTab('idle'); return; } // /me falhou: permite tentar de novo
-    const tracks = await buildRadioTracks();
-    if (!tracks.length) { showToast('Nenhuma faixa com áudio completo disponível.'); renderRadioTab('idle'); return; }
-    radioTrackTotal = tracks.length;
-    const radioContext = { type: 'radio', id: 'radio-jm', name: 'Rádio Joseph Matthos', tracks };
-    const first = tracks[Math.floor(Math.random() * tracks.length)];
-    const navId = ++navigationRequestId;
-    setRadioMode(true);
-    const result = await playTrack(String(first.id), { contextHint: radioContext, navigationToken: navId });
-    if (!result.committed) { setRadioMode(false); radioTrackTotal = 0; renderRadioTab('idle'); return; }
-    shuffleEnabled = true;
-    repeatMode = 'all';
-    initShuffleState(radioContext, currentTrackId);
-    syncShuffleRepeatButtons();
-    renderRadioTab('active');
-    showToast('📻 Rádio iniciada — toda a discografia, sem parar.');
-  } catch (err) {
-    if (err?.name === 'AbortError') { renderRadioTab('idle'); return; }
-    console.error('[radio] Falha ao iniciar:', err);
-    showToast(err.message || 'Não foi possível iniciar a rádio.');
-    renderRadioTab('idle');
-  } finally {
-    radioStarting = false;
-  }
-}
-function stopRadio() {
-  setRadioMode(false);
-  radioTrackTotal = 0;
-  if (currentAudio) { try { currentAudio.pause(); } catch {} }
-  renderRadioTab('idle');
-  showToast('Rádio encerrada.');
-}
-
-
-// ═════════════════════════════════════════════════════════════
-// CHECKOUT DENTRO DO PLAYER — Alugar e Assinar
-// ------------------------------------------------------------
-// Antes estes botões apenas redirecionavam para o index
-// ('/?rent=...' e '/#planos'); agora abrem os modais aqui mesmo.
-// O checkout usa a mesma API do site: POST /api/payments
-// (?type=rental | ?type=subscription). Se o usuário não estiver
-// logado, aí sim redirecionamos ao index para o login
-// ('/?rent=<id>' ou '/#planos' — ambos tratados pelo site.js).
-// ═════════════════════════════════════════════════════════════
-
-let _playerCatalog = null;
-let _playerCatalogAt = 0;
-let _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
-let _subInFlight = false;
-
-async function getPlayerCatalog() {
-  const now = Date.now();
-  if (_playerCatalog && now - _playerCatalogAt < 60000) return _playerCatalog;
-  const res = await fetch('/api/public');
-  if (!res.ok) throw new Error('Falha ao carregar catálogo.');
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || 'Catálogo indisponível.');
-  _playerCatalog = data;
-  _playerCatalogAt = now;
-  return data;
-}
-
-async function getPlayerUser() {
-  try {
-    const res = await fetch('/api/auth?action=me', { credentials: 'include', cache: 'no-store' });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data && data.ok && data.user ? data.user : null;
-  } catch { return null; }
-}
-
-function openPlayerModalOverlay(el) {
-  if (!el) return;
-  el.style.zIndex = '900';
-  el.classList.add('open');
-  el.setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
-}
-function closePlayerModalOverlay(el) {
-  if (!el) return;
-  el.classList.remove('open');
-  el.setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
-}
-function closeAllPlayerModals() {
-  closePlayerModalOverlay(document.getElementById('rentModalPlayer'));
-  closePlayerModalOverlay(document.getElementById('plansModalPlayer'));
-}
-
-function formatBRL(value) {
-  const v = Number(value);
-  if (!Number.isFinite(v)) return 'R$ 0,00';
-  try { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-  catch { return `R$ ${v.toFixed(2).replace('.', ',')}`; }
-}
-
-function planKindFromName(name, planId) {
-  const n = String(name || '').toLowerCase();
-  if (n.includes('anual') || n.includes('annual') || n.includes('ano')) return 'anual';
-  if (n.includes('mensal') || n.includes('monthly') || n.includes('mês') || n.includes('mes') || n.includes('premium') || n.includes('pro')) return 'premium';
-  return planId === 'premium' || planId === 'anual' ? planId : null;
-}
-
-// M-1 (auditoria 03/12/2026): replica a idempotência do site.js — uma chave
-// por tentativa (fingerprint usuário+item+plano, TTL 15 min em sessionStorage)
-// evita criar um SEGUNDO pedido PENDING quando o fetch falha e o usuário
-// reenvia o clique.
-function getCheckoutAttemptKeyPlayer(scope, fingerprint) {
-  const storageKey = `jm:checkout:${scope}:${fingerprint}`;
-  const now = Date.now();
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if (saved && typeof saved.key === 'string' && Number(saved.createdAt) > now - 15 * 60 * 1000) {
-      return saved.key;
-    }
-  } catch {}
-  const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `jm-${now}-${Math.random().toString(36).slice(2, 14)}`;
-  try { sessionStorage.setItem(storageKey, JSON.stringify({ key, createdAt: now })); } catch {}
-  return key;
-}
-
-function clearCheckoutAttemptKeyPlayer(scope, fingerprint) {
-  try { sessionStorage.removeItem(`jm:checkout:${scope}:${fingerprint}`); } catch {}
-}
-
-function buildPriceMapFromCatalog(catalog) {
-  const priceById = {};
-  const plans = Array.isArray(catalog?.plans) ? catalog.plans : [];
-  for (const p of plans) {
-    if (!p || !p.id) continue;
-    priceById[p.id] = {
-      ...p,
-      kind: planKindFromName(p.name, p.id),
-      priceCents: Number(p.priceCents) || 0,
-      available: p.available !== false && (Number(p.priceCents) || 0) > 0
-    };
-  }
-  return priceById;
-}
-
-// ── MODAL DE PLANOS (botão "Assinar" do header) ──
-async function openPlansModalPlayer() {
-  const overlay = document.getElementById('plansModalPlayer');
-  const grid = document.getElementById('plansGridPlayer');
-  const note = document.getElementById('plansModalPlayerNote');
-  if (!overlay || !grid) {
-    // Fallback raro: markup ausente → comportamento antigo (site trata #planos).
-    try { window.location.href = '/#planos'; } catch {}
-    return;
-  }
-  openPlayerModalOverlay(overlay);
-  grid.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:2rem;">Carregando planos…</p>';
-  if (note) note.style.display = 'none';
-  let user = null;
-  let catalog = null;
-  try {
-    [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog()]);
-  } catch (err) {
-    if (overlay.classList.contains('open')) {
-      grid.innerHTML = `<p style="text-align:center;color:var(--danger);padding:1.5rem;">${esc(err.message || 'Erro ao carregar planos.')}</p>`;
-    }
-    return;
-  }
-  if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
-  if (note) note.style.display = user ? 'none' : 'block';
-  const priceById = buildPriceMapFromCatalog(catalog);
-  const cardDefs = (catalog.content && catalog.content.planos && Array.isArray(catalog.content.planos.plans))
-    ? catalog.content.planos.plans
-    : [];
-  renderPlansGridPlayer(grid, cardDefs, priceById, user);
-}
-
-function renderPlansGridPlayer(grid, cardDefs, priceById, user) {
-  const userPlan = (user && user.plan) || 'free';
-  const userIsPremium = ['premium', 'anual'].includes(userPlan);
-  if (!cardDefs.length) {
-    const entries = Object.entries(priceById);
-    if (!entries.length) {
-      grid.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:1.5rem;">Planos temporariamente indisponíveis.</p>';
-      return;
-    }
-    cardDefs = entries.map(([id, p]) => ({
-      id,
-      name: p.name || (p.kind === 'anual' ? 'Premium Anual' : 'Premium Mensal'),
-      desc: 'Acesso ilimitado a toda a discografia.',
-      features: [],
-      featured: false
-    }));
-  }
-  grid.innerHTML = cardDefs.map((def) => {
-    if (!def || !def.id) return '';
-    let info = priceById[def.id];
-    if (!info && (def.id === 'premium' || def.id === 'anual')) {
-      const foundId = Object.keys(priceById).find((id) => priceById[id].kind === def.id);
-      if (foundId) info = priceById[foundId];
-    }
-    info = info || {};
-    const planKind = info.kind || (def.id === 'premium' || def.id === 'anual' ? def.id : null);
-    // M-6 (auditoria 03/12/2026): a API devolve intervalUnit — o campo
-    // "interval" não existe; sem isso, planos com nome neutro ficavam sem
-    // sufixo "/mês"/"/ano".
-    const intervalUnit = info.intervalUnit || info.interval;
-    const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
-    const planKindResolved = planKind || kindFromInterval;
-    const isPaid = planKindResolved === 'premium' || planKindResolved === 'anual' || def.id === 'premium' || def.id === 'anual';
-    const cents = Number(info.priceCents) || 0;
-    const available = info.id ? (info.available !== false && cents > 0) : !isPaid;
-    // AUD-02 (05/12/2026 — "preços por faixa incoerentes"): sem preço carregado
-    // o player mostrava "R$ 0" enquanto o index mostra "—" (CAT-07). Mesmo
-    // plano, duas telas, dois valores. Paridade: plano pago sem preço → "—"
-    // (e o botão já vira "Pagamento indisponível"); plano free → "Grátis".
-    const priceText = cents > 0 ? formatBRL(cents / 100) : (isPaid ? '—' : 'Grátis');
-    const suffix = planKindResolved === 'premium' || intervalUnit === 'month' ? '/mês' : planKindResolved === 'anual' || intervalUnit === 'year' ? '/ano' : '';
-    const isCurrent = !!user && (userPlan === def.id || (!!planKind && userPlan === planKind));
-    const features = Array.isArray(def.features) ? def.features : [];
-    let cta = def.cta || (isPaid ? 'Assinar' : 'Começar grátis');
-    let disabled = !!def.disabled || !available;
-    let mode = isPaid ? 'subscribe' : 'free';
-    let pid = def.id;
-    if (isCurrent) { cta = 'Plano atual'; disabled = true; mode = 'none'; pid = ''; }
-    else if (userIsPremium && isPaid) { cta = 'Mudar para este plano'; }
-    else if (isPaid && !available) { cta = 'Pagamento indisponível'; }
-    const btnCls = def.featured ? 'btn btn-primary btn-block' : 'btn btn-outline btn-block';
-    const btn = disabled
-      ? `<button class="${btnCls}" type="button" disabled style="opacity:0.6;cursor:default;">${esc(cta)}</button>`
-      : `<button class="${btnCls}" type="button" data-player-plan="${esc(pid)}" data-player-plan-mode="${mode}">${esc(cta)}</button>`;
-    return `<div class="plan-card ${def.featured ? 'featured' : ''} ${isCurrent ? 'is-current' : ''}">
-      ${def.badge ? `<div class="plan-badge">${esc(def.badge)}</div>` : ''}
-      <div class="plan-name">${esc(def.name)}</div>
-      <div class="plan-price">${esc(priceText)}<small>${esc(suffix)}</small></div>
-      <p class="plan-desc">${esc(def.desc || '')}</p>
-      ${features.length ? `<ul class="plan-features">${features.map((f) => `<li class="${f && f.ok === false ? 'no' : ''}">${esc(f && f.text ? f.text : f)}</li>`).join('')}</ul>` : ''}
-      ${btn}
-    </div>`;
-  }).join('');
-  grid.querySelectorAll('[data-player-plan]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mode = btn.dataset.playerPlanMode;
-      const pid = btn.dataset.playerPlan;
-      if (mode === 'free') {
-        // Cadastro/login acontecem no site; lá mesmo o modal de planos abre.
-        showToast('Crie sua conta no site — abrindo…');
-        try { window.location.href = '/#planos'; } catch {}
-        return;
-      }
-      subscribeFromPlayer(pid);
-    });
-  });
-}
-
-async function subscribeFromPlayer(planId) {
-  if (_subInFlight) return;
-  // AUD-03 (05/12/2026 — delays): usuário e catálogo são independentes —
-  // buscados em paralelo (eram 2 roundtrips em série antes do checkout).
-  const [user, catalog] = await Promise.all([getPlayerUser(), getPlayerCatalog().catch(() => null)]);
-  if (!user) {
-    showToast('Entre na sua conta para assinar.');
-    try { window.location.href = '/#planos'; } catch {}
-    return;
-  }
-  let backendPlanId = planId;
-  let planInfo = null;
-  try {
-    const plans = Array.isArray(catalog?.plans) ? catalog.plans : [];
-    planInfo = plans.find((p) => p && p.id === planId) || null;
-    if (!planInfo && (planId === 'premium' || planId === 'anual')) {
-      const found = plans.find((p) => p && planKindFromName(p.name, p.id) === planId);
-      if (found) { backendPlanId = found.id; planInfo = found; }
-    }
-  } catch {}
-  if (planInfo && planInfo.available === false) { showToast('Pagamento indisponível para este plano.'); return; }
-  const planKind = planInfo ? planKindFromName(planInfo.name, planInfo.id) : (planId === 'premium' || planId === 'anual' ? planId : null);
-  if (user.plan === backendPlanId || (planKind && user.plan === planKind)) { showToast('Você já tem uma assinatura ativa.'); return; }
-  // M-1: chave de idempotência por tentativa (usuário+plano).
-  const subFingerprint = `${user.id || user.email || 'user'}:${backendPlanId}`;
-  const idempotencyKey = getCheckoutAttemptKeyPlayer('subscription', subFingerprint);
-  _subInFlight = true;
-  try {
-    showToast('Abrindo checkout seguro…');
-    const res = await fetch('/api/payments?type=subscription', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: backendPlanId, idempotencyKey })
-    });
-    const data = await res.json().catch(() => null);
-    if (res.status === 401) {
-      showToast('Sua sessão expirou — entre na conta para assinar.');
-      try { window.location.href = '/#planos'; } catch {}
-      return;
-    }
-    if (res.status === 409) { showToast((data && data.error) || 'Você já tem uma assinatura ativa.'); return; }
-    if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
-      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
-        clearCheckoutAttemptKeyPlayer('subscription', subFingerprint);
-      }
-      showToast((data && data.error) || 'Pagamento indisponível.');
-      return;
-    }
-    window.location.assign(data.checkoutUrl);
-  } catch (err) {
-    console.error('[player] subscribe:', err);
-    // Mantém a chave em falha de rede: a próxima tentativa pode recuperar
-    // o checkout caso o servidor tenha concluído a criação.
-    showToast('Gateway de pagamento indisponível.');
-  } finally {
-    _subInFlight = false;
-  }
-}
-
-function updateLyricsHeaderActions(meta) {
-  const subBtn = document.getElementById('lyricsSubscribeBtn');
-  const rentBtn = document.getElementById('lyricsRentBtn');
-  if (!subBtn && !rentBtn) return;
-  // Ajuste com a checagem real de premium/aluguel do player, se já existir.
-  const isPremium = false;
-  const isRented = false;
-  if (subBtn) subBtn.style.display = isPremium ? 'none' : '';
-  if (rentBtn) rentBtn.style.display = (isPremium || isRented) ? 'none' : '';
-}
-
-window.abrirModalAluguel = () => {
-  const id = normalizeTrackId(currentTrackId);
-  if (!id) { showToast('Selecione uma faixa para alugar.'); return; }
-  openRentModalForTrack(id);
-};
-
-// Botão "Assinar" do header (player.html chama via onclick).
-window.abrirModalAssinatura = () => {
-  try { openPlansModalPlayer(); }
-  catch (e) {
-    console.warn('[player] Falha ao abrir planos:', e);
-    try { window.location.href = '/#planos'; } catch {}
-  }
-};
-
-// ── MODAL DE ALUGUEL (menu ⋮ → "Alugar Faixa") ──
-async function openRentModalForTrack(trackOrId) {
-  const trackId = normalizeTrackId(typeof trackOrId === 'object' && trackOrId !== null ? trackOrId.id : trackOrId);
-  if (!trackId) { showToast('Selecione uma faixa para alugar.'); return; }
-  const overlay = document.getElementById('rentModalPlayer');
-  if (!overlay) {
-    // Fallback raro: markup ausente → deep-link tratado pelo site.js.
-    try { window.location.href = `/?rent=${encodeURIComponent(trackId)}`; } catch {}
-    return;
-  }
-  openPlayerModalOverlay(overlay);
-  const errEl = document.getElementById('rentErrorPlayer');
-  if (errEl) errEl.textContent = '';
-  const optionsEl = document.getElementById('rentOptionsPlayer');
-  if (optionsEl) optionsEl.innerHTML = '<p style="text-align:center;color:var(--text-dim);padding:1rem;">Carregando opções de aluguel…</p>';
-  _rentState = { kind: 'track', planId: null, track: null, plans: { track: [], album: [] }, inFlight: false };
-  let meta = null;
-  try {
-    // AUD-04 (05/12/2026 — delays): faixa, usuário e catálogo são independentes
-    // — buscados em paralelo (eram 3 roundtrips em série; com Neon frio isso
-    // significava segundos de "Carregando opções de aluguel…").
-    const [trackRes, user, catalog] = await Promise.all([
-      fetch(`/api/public?track=${encodeURIComponent(trackId)}`, { cache: 'no-store' }),
-      getPlayerUser(),
-      getPlayerCatalog().catch(() => null)
-    ]);
-    if (!trackRes.ok) throw new Error('Não foi possível carregar a faixa.');
-    meta = await trackRes.json();
-    if (!meta || !meta.ok || !meta.id) throw new Error((meta && meta.error) || 'Faixa indisponível.');
-    if (!overlay.classList.contains('open')) return; // usuário fechou enquanto carregava
-    if (user && ['premium', 'anual'].includes(user.plan)) {
-      closePlayerModalOverlay(overlay);
-      showToast('Você já é Premium — ouça sem alugar.');
-      return;
-    }
-    _rentState.track = {
-      id: meta.id,
-      albumId: meta.albumId || null,
-      trackNumber: Number(meta.trackNumber) || 0,
-      title: meta.title || 'Faixa sem título',
-      albumTitle: meta.albumTitle || '',
-      coverUrl: normalizeCoverUrl(meta.coverUrl, '')
-    };
-    const rentalPlans = Array.isArray(catalog?.rentalPlans) ? catalog.rentalPlans : [];
-    _rentState.plans.track = rentalPlans.filter((p) => p && p.trackId === _rentState.track.id && p.available !== false && Number(p.price) > 0);
-    _rentState.plans.album = rentalPlans.filter((p) => p && p.albumId && p.albumId === _rentState.track.albumId && p.available !== false && Number(p.price) > 0);
-    renderRentModalPlayer();
-  } catch (err) {
-    if (overlay.classList.contains('open')) { if (errEl) errEl.textContent = err.message || 'Erro ao carregar a faixa.'; if (optionsEl) optionsEl.innerHTML = ''; }
-  }
-}
-
-function renderRentModalPlayer() {
-  const t = _rentState.track;
-  if (!t) return;
-  const hasTrack = _rentState.plans.track.length > 0;
-  const hasAlbum = _rentState.plans.album.length > 0;
-  const titleEl = document.getElementById('rentModalPlayerTitle');
-  if (titleEl) titleEl.innerHTML = `Alugar <span style="color:var(--accent);">${_rentState.kind === 'track' ? 'faixa' : 'álbum'}</span>`;
-  const tabsEl = document.getElementById('rentTabsPlayer');
-  if (tabsEl) {
-    tabsEl.style.display = hasTrack && hasAlbum ? 'flex' : 'none';
-    tabsEl.querySelectorAll('.rent-tab').forEach((tab) => {
-      const kind = tab.dataset.rentKind;
-      const active = kind === _rentState.kind;
-      tab.classList.toggle('active', active);
-      tab.setAttribute('aria-selected', active ? 'true' : 'false');
-      tab.disabled = (kind === 'track' && !hasTrack) || (kind === 'album' && !hasAlbum);
-    });
-  }
-  const coverEl = document.getElementById('rentTrackCoverPlayer');
-  if (coverEl) {
-    coverEl.style.backgroundImage = t.coverUrl ? `url('${t.coverUrl}')` : '';
-    coverEl.textContent = t.coverUrl ? '' : '♪';
-  }
-  const titleText = document.getElementById('rentTrackTitlePlayer');
-  if (titleText) titleText.textContent = _rentState.kind === 'track' ? t.title : (t.albumTitle || 'Álbum');
-  const albumText = document.getElementById('rentTrackAlbumPlayer');
-  if (albumText) albumText.textContent = _rentState.kind === 'track' ? (t.albumTitle || 'Joseph Matthos') : 'Acesso a todas as faixas do álbum';
-  const optionsEl = document.getElementById('rentOptionsPlayer');
-  const errEl = document.getElementById('rentErrorPlayer');
-  if (!optionsEl) return;
-  const plans = _rentState.kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
-  if (!plans.length) {
-    _rentState.planId = null;
-    optionsEl.innerHTML = '<p style="color:#f0a100;text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>';
-    return;
-  }
-  if (errEl) errEl.textContent = '';
-  if (!_rentState.planId || !plans.find((p) => p.id === _rentState.planId)) {
-    const popular = plans.find((p) => p.popular) || plans.find((p) => p.days === 3) || plans[0];
-    _rentState.planId = popular ? popular.id : null;
-  }
-  optionsEl.innerHTML = plans.map((p) => {
-    const selected = p.id === _rentState.planId;
-    const days = Number(p.days) || 0;
-    const hours = Number(p.hours) || 0;
-    let durTxt = '';
-    if (days > 0) durTxt += `${days} dia${days > 1 ? 's' : ''}`;
-    if (hours > 0) durTxt += `${days > 0 ? ' e ' : ''}${hours}h`;
-    if (!durTxt) durTxt = '24h';
-    return `<label class="rent-option ${selected ? 'selected' : ''}" data-plan="${esc(p.id)}"><input type="radio" name="rent-plan-player" value="${esc(p.id)}" ${selected ? 'checked' : ''}><span><span class="rent-option-label">${esc(p.label)}</span><span style="display:block;font-size:0.75rem;color:var(--text-dim);">Acesso por ${esc(durTxt)}</span></span><span class="rent-option-price">${esc(formatBRL(p.price))}</span></label>`;
-  }).join('');
-  optionsEl.querySelectorAll('input[name="rent-plan-player"]').forEach((radio) => {
-    radio.addEventListener('change', () => {
-      _rentState.planId = radio.value;
-      optionsEl.querySelectorAll('.rent-option').forEach((opt) => opt.classList.toggle('selected', opt.dataset.plan === radio.value));
-    });
-  });
-}
-
-async function confirmRentFromPlayer() {
-  if (_rentState.inFlight) return;
-  const errEl = document.getElementById('rentErrorPlayer');
-  const t = _rentState.track;
-  if (!t) return;
-  const user = await getPlayerUser();
-  if (!user) {
-    closeAllPlayerModals();
-    showToast('Entre na sua conta para alugar.');
-    try { window.location.href = `/?rent=${encodeURIComponent(t.id)}`; } catch {}
-    return;
-  }
-  if (!_rentState.planId) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
-  const kind = _rentState.kind;
-  const plans = kind === 'track' ? _rentState.plans.track : _rentState.plans.album;
-  const selected = plans.find((p) => p.id === _rentState.planId);
-  if (!selected) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
-  // M-1: chave de idempotência por tentativa (usuário+item+plano).
-  const rentFingerprint = `${user.id || user.email || 'user'}:${t.albumId || 'no-album'}:${kind}:${t.trackNumber ?? 'album'}:${selected.id}`;
-  const idempotencyKey = getCheckoutAttemptKeyPlayer('rental', rentFingerprint);
-  _rentState.inFlight = true;
-  const btn = document.getElementById('rentConfirmBtnPlayer');
-  if (btn) { btn.disabled = true; btn.textContent = 'Abrindo checkout…'; }
-  try {
-    const res = await fetch('/api/payments?type=rental', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        albumId: t.albumId,
-        trackIndex: kind === 'track' ? t.trackNumber : null,
-        planId: selected.id,
-        kind,
-        idempotencyKey
-      })
-    });
-    const data = await res.json().catch(() => null);
-    if (res.status === 401) {
-      closeAllPlayerModals();
-      showToast('Entre na sua conta para alugar.');
-      try { window.location.href = `/?rent=${encodeURIComponent(t.id)}`; } catch {}
-      return;
-    }
-    if (!res.ok || !data || !data.ok || !data.checkoutUrl) {
-      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(data && data.code)) {
-        clearCheckoutAttemptKeyPlayer('rental', rentFingerprint);
-      }
-      if (errEl) errEl.textContent = (data && data.error) || 'Não foi possível iniciar o pagamento.';
-      return;
-    }
-    window.location.assign(data.checkoutUrl);
-  } catch (err) {
-    console.error('[player] rent:', err);
-    if (errEl) errEl.textContent = 'Gateway de pagamento indisponível.';
-  } finally {
-    _rentState.inFlight = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Continuar para pagamento'; }
-  }
-}
-
-function bindPlayerCheckoutModals() {
-  document.querySelectorAll('#plansModalPlayer [data-player-modal-close]').forEach((el) => {
-    el.addEventListener('click', () => closePlayerModalOverlay(document.getElementById('plansModalPlayer')));
-  });
-  document.querySelectorAll('#rentModalPlayer [data-player-modal-close]').forEach((el) => {
-    el.addEventListener('click', () => closePlayerModalOverlay(document.getElementById('rentModalPlayer')));
-  });
-  const plansOverlay = document.getElementById('plansModalPlayer');
-  plansOverlay?.addEventListener('click', (e) => { if (e.target === plansOverlay) closePlayerModalOverlay(plansOverlay); });
-  const rentOverlay = document.getElementById('rentModalPlayer');
-  rentOverlay?.addEventListener('click', (e) => { if (e.target === rentOverlay) closePlayerModalOverlay(rentOverlay); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllPlayerModals(); });
-  document.getElementById('rentConfirmBtnPlayer')?.addEventListener('click', () => { confirmRentFromPlayer(); });
-  document.getElementById('rentTabsPlayer')?.querySelectorAll('.rent-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      if (tab.disabled) return;
-      _rentState.kind = tab.dataset.rentKind === 'album' ? 'album' : 'track';
-      _rentState.planId = null;
-      renderRentModalPlayer();
-    });
-  });
-}
-bindPlayerCheckoutModals();
 
 // ─── ABRIR ÁLBUM ───
 window.abrirAlbum = async (albumId) => {
@@ -2331,8 +1175,9 @@ window.abrirAlbum = async (albumId) => {
   const reqId = ++catalogRequestId;
   switchTab('music');
   setCatalogLoading(true);
+
   try {
-    const res = await fetch(`/api/public?album=${encodeURIComponent(albumId)}`, { signal: ctrl.signal });
+    const res = await fetch(`/api/public?album=${encodeURIComponent(albumId)}&t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
     if (!res.ok) throw new Error('Falha de rede');
     const data = await res.json();
     if (reqId !== catalogRequestId) return;
@@ -2340,6 +1185,7 @@ window.abrirAlbum = async (albumId) => {
     if (normalizeTrackId(data.album.id) !== albumId) throw new Error('ID do álbum incompatível.');
     if (typeof data.album.title !== 'string' || !data.album.title.trim()) throw new Error('Álbum sem título.');
     if (!Array.isArray(data.tracks)) throw new Error('Resposta sem lista de faixas válida.');
+
     const ac = normalizeCoverUrl(data.album.coverUrl);
     const seen = new Set();
     const tracks = [];
@@ -2353,8 +1199,13 @@ window.abrirAlbum = async (albumId) => {
       seen.add(tid);
       tracks.push({ ...t, coverUrl: ac });
     }
-    if (invalid > 0) throw new Error(`Álbum com ${invalid} faixa(s) inválida(s). Contate o suporte.`);
+
+    if (invalid > 0) {
+      throw new Error(`Álbum com ${invalid} faixa(s) inválida(s). Contate o suporte.`);
+    }
+
     selectedCatalogContext = { type: 'album', id: data.album.id, name: data.album.title, coverUrl: ac, tracks };
+
     const header = document.getElementById('albumTracklistHeader');
     if (header) {
       header.style.display = 'flex';
@@ -2366,6 +1217,7 @@ window.abrirAlbum = async (albumId) => {
     if (els.albumHeaderTitle) els.albumHeaderTitle.textContent = data.album.title;
     if (els.albumHeaderArtist) els.albumHeaderArtist.textContent = data.album.artist || 'Joseph Matthos';
     if (els.albumHeaderCount) els.albumHeaderCount.textContent = `${tracks.length} faixas`;
+
     if (tracks.length === 0) {
       if (els.musicList) els.musicList.innerHTML = '<p style="text-align:center;color:#aaa;padding:1rem;">Álbum sem faixas cadastradas.</p>';
       return;
@@ -2385,14 +1237,16 @@ window.abrirPlaylist = async (playlistId) => {
   const pl = getPlaylists(); const playlist = pl.find(p => p.id === playlistId);
   if (!playlist) return;
   if (playlist.tracks.length === 0) { showToast('Playlist vazia.'); return; }
+
   const ctrl = createCatalogRequest();
   const reqId = ++catalogRequestId;
   switchTab('music');
   setCatalogLoading(true);
+
   try {
     const covers = new Map();
     try {
-      const cr = await fetch('/api/public', { signal: ctrl.signal });
+      const cr = await fetch('/api/public?t=' + Date.now(), { signal: ctrl.signal });
       if (cr.ok) {
         const cd = await cr.json();
         if (cd.ok && Array.isArray(cd.albums)) cd.albums.forEach(a => {
@@ -2401,6 +1255,7 @@ window.abrirPlaylist = async (playlistId) => {
       }
     } catch (e) { if (e.name === 'AbortError') return; }
     if (reqId !== catalogRequestId) return;
+
     const failures = [];
     const fetchTrack = async (id, signal) => {
       try {
@@ -2418,6 +1273,7 @@ window.abrirPlaylist = async (playlistId) => {
         return null;
       }
     };
+
     const res = await fetchInBatches(playlist.tracks, ctrl.signal, fetchTrack);
     if (reqId !== catalogRequestId) return;
     const seen = new Set(); const valid = [];
@@ -2427,18 +1283,22 @@ window.abrirPlaylist = async (playlistId) => {
       if (seen.has(tid)) continue;
       seen.add(tid); valid.push(t);
     }
-    if (valid.length === 0) { showToast('Não foi possível carregar as faixas.'); return; }
+    if (valid.length === 0) {
+      showToast('Não foi possível carregar as faixas.');
+      return;
+    }
     if (failures.length > 0) {
       console.warn('[player] Faixas indisponíveis na playlist:', failures);
       showToast(`${failures.length} faixa(s) indisponível(is).`);
     }
+
     selectedCatalogContext = { type: 'playlist', id: playlist.id, name: playlist.name, coverUrl: playlist.coverUrl || DEFAULT_COVER, tracks: valid };
+
     const header = document.getElementById('albumTracklistHeader');
     if (header) {
       header.style.display = 'flex';
-      const playlistCover = normalizeCoverUrl(playlist.coverUrl, '');
       if (els.albumHeaderCover) {
-        els.albumHeaderCover.style.backgroundImage = playlistCover ? `url("${playlistCover}")` : 'none';
+        els.albumHeaderCover.style.backgroundImage = playlist.coverUrl ? `url('${playlist.coverUrl}')` : 'none';
         els.albumHeaderCover.style.backgroundColor = '#333';
       }
       if (els.albumHeaderTitle) els.albumHeaderTitle.textContent = playlist.name;
@@ -2464,16 +1324,11 @@ window.abrirPlaylist = async (playlistId) => {
   }
 };
 
-// A rádio agora vive como ABA do player (startRadio abaixo): monta a
-// fila embaralhada da discografia inteira e toca com repeat 'all' —
-// sem depender de fila salva no sessionStorage.
-
 // ─── BOOT ───
 async function bootPlayer() {
   if (isBooted) return;
   isBooted = true;
   setupMediaSessionHandlers();
-  initPublicMiniPlayer();
 
   els.playBtn?.addEventListener('click', window.playerPlay);
   els.progressBar?.addEventListener('click', (e) => {
@@ -2482,17 +1337,11 @@ async function bootPlayer() {
     if (r.width <= 0) return;
     const p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     currentAudio.currentTime = p * currentAudio.duration;
-    try { updateProgressUI(); } catch (err) { console.warn(err); }
   });
   els.progressBar?.addEventListener('keydown', (e) => {
     if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
-    let handled = true;
     if (e.key === 'ArrowRight') { e.preventDefault(); currentAudio.currentTime = Math.min(currentAudio.duration, currentAudio.currentTime + 5); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); currentAudio.currentTime = Math.max(0, currentAudio.currentTime - 5); }
-    else if (e.key === 'Home') { e.preventDefault(); currentAudio.currentTime = 0; }
-    else if (e.key === 'End') { e.preventDefault(); currentAudio.currentTime = currentAudio.duration; }
-    else { handled = false; }
-    if (handled) { try { updateProgressUI(); } catch (err) { console.warn(err); } }
   });
   els.fullscreenBtn?.addEventListener('click', () => {
     if (!els.container || typeof els.container.requestFullscreen !== 'function') return;
@@ -2503,90 +1352,8 @@ async function bootPlayer() {
   els.miniNextBtn?.addEventListener('click', () => window.playerNext(false));
   els.miniPrevBtn?.addEventListener('click', () => window.playerPrev());
   els.miniOpenBtn?.addEventListener('click', () => switchTab('player'));
-
-  // ─── Mini-player retrátil (alça superior recolhe/expande) ───
-  const miniCollapseBtn = document.getElementById('miniCollapseBtn');
-  if (miniCollapseBtn && els.miniPlayer) {
-    let miniCollapsed = false;
-    try { miniCollapsed = sessionStorage.getItem('mini_collapsed') === 'true'; } catch {}
-    const applyMiniCollapse = (on) => {
-      els.miniPlayer.classList.toggle('is-collapsed', on);
-      miniCollapseBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
-      miniCollapseBtn.setAttribute('aria-label', on ? 'Expandir mini-player' : 'Recolher mini-player');
-      miniCollapseBtn.title = on ? 'Expandir mini-player' : 'Recolher mini-player';
-    };
-    applyMiniCollapse(miniCollapsed);
-    miniCollapseBtn.addEventListener('click', () => {
-      miniCollapsed = !miniCollapsed;
-      try { sessionStorage.setItem('mini_collapsed', String(miniCollapsed)); } catch {}
-      applyMiniCollapse(miniCollapsed);
-    });
-
-    window.JMPlayerBridge = {
-  getAudio: () => currentAudio,
-  getMeta: () => currentTrackMeta,
-  getContext: () => currentPlaybackContext,
-  isShuffle: () => shuffleEnabled,
-  getRepeat: () => repeatMode,
-  getShuffleOrder: () => ({
-    version: shuffleQueueVersion,
-    index: shuffleHistoryIndex,
-    history: shuffleHistory,
-    queue: shuffleQueue
-  }),
-  applyAudioDefaults: (audio) => { /* opcional: aplica volume/mudo salvos */ }
-};
-  
-  }
-
-  // ─── Controles da aba Rádio (espelham os da aba player) ───
-  document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
-    if (!radioIsActive() && (!currentAudio || !currentAudio.src)) { startRadio(); return; }
-    requestTogglePlay();
-  });
-  document.getElementById('radioNextBtn')?.addEventListener('click', () => window.playerNext(false));
-  document.getElementById('radioPrevBtn')?.addEventListener('click', () => window.playerPrev());
-  document.getElementById('radioShuffleBtn')?.addEventListener('click', () => window.toggleShuffle());
-  document.getElementById('radioRepeatBtn')?.addEventListener('click', () => window.toggleRepeat());
-  const radioBar = document.getElementById('radioProgressBar');
-  radioBar?.addEventListener('click', (e) => {
-    if (!currentAudio || !Number.isFinite(currentAudio.duration) || currentAudio.duration <= 0) return;
-    const r = radioBar.getBoundingClientRect();
-    if (r.width <= 0) return;
-    const p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    currentAudio.currentTime = p * currentAudio.duration;
-    try { updateProgressUI(); } catch (err) { console.warn(err); }
-  });
-  renderRadioTab();
   document.getElementById('shuffleBtn')?.addEventListener('click', window.toggleShuffle);
   document.getElementById('repeatBtn')?.addEventListener('click', window.toggleRepeat);
-
-  // Botão de curtir do miniplayer mantido aqui
-  document.getElementById('miniLikeBtn')?.addEventListener('click', () => {
-    if (!currentTrackId) return;
-    const key = `jm_like_${currentTrackId}`;
-    const lk = getLikeState(key);
-    if (setLikeState(key, !lk)) { syncLikeUI(currentTrackId, !lk); showToast(!lk ? 'Curtido!' : 'Removido'); }
-  });
-
-  document.getElementById('miniShareBtn')?.addEventListener('click', async () => {
-    if (!currentTrackMeta) return;
-    const url = `${location.origin}/player.html?id=${encodeURIComponent(currentTrackId)}`;
-    const sd = { title: `${currentTrackMeta.title} — Joseph Matthos`, url };
-    if (navigator.share) { try { await navigator.share(sd); return; } catch {} }
-    if (navigator.clipboard) { try { await navigator.clipboard.writeText(url); showToast('Link copiado!'); } catch { showToast('Erro.'); } }
-  });
-
-  document.getElementById('miniMuteBtn')?.addEventListener('click', () => {
-    if (!currentAudio) return;
-    currentAudio.muted = !currentAudio.muted;
-    const btn = document.getElementById('miniMuteBtn');
-    if (btn) {
-      btn.innerHTML = currentAudio.muted
-        ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
-        : `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
-    }
-  });
 
   els.playBtn?.setAttribute('aria-label', 'Play/Pause');
   els.fullscreenBtn?.setAttribute('aria-label', 'Alternar tela cheia');
@@ -2595,43 +1362,12 @@ async function bootPlayer() {
   els.miniPrevBtn?.setAttribute('aria-label', 'Faixa anterior');
   els.miniOpenBtn?.setAttribute('aria-label', 'Abrir player');
 
-    const shuffleBtn = document.getElementById('shuffleBtn');
+  const shuffleBtn = document.getElementById('shuffleBtn');
   if (shuffleBtn) {
     shuffleBtn.style.color = shuffleEnabled ? 'var(--green)' : 'var(--text-dim)';
     shuffleBtn.setAttribute('aria-label', shuffleEnabled ? 'Desativar aleatório' : 'Ativar aleatório');
     shuffleBtn.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
   }
-
-  // ─── Mini-player barra (fechar, menu, volume) ───
-  document.getElementById('miniCloseBtn')?.addEventListener('click', () => {
-    if (els.miniPlayer) els.miniPlayer.style.display = 'none';
-  });
-
-  document.getElementById('miniMenuBtn')?.addEventListener('click', (e) => {
-    if (!currentTrackMeta) return;
-    openOptionsMenu(currentTrackMeta, e.currentTarget);
-  });
-
-  const volBar = document.getElementById('miniVolumeBar');
-  const volFill = document.getElementById('miniVolumeFill');
-  if (volBar && volFill) {
-    const setVol = (clientX) => {
-      const r = volBar.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-      volFill.style.width = `${pct * 100}%`;
-      volBar.setAttribute('aria-valuenow', Math.round(pct * 100));
-      if (currentAudio) currentAudio.volume = pct;
-    };
-    volBar.addEventListener('click', (e) => setVol(e.clientX));
-    volBar.addEventListener('keydown', (e) => {
-      if (!currentAudio) return;
-      if (e.key === 'ArrowRight') currentAudio.volume = Math.min(1, currentAudio.volume + 0.05);
-      if (e.key === 'ArrowLeft') currentAudio.volume = Math.max(0, currentAudio.volume - 0.05);
-      volFill.style.width = `${currentAudio.volume * 100}%`;
-      volBar.setAttribute('aria-valuenow', Math.round(currentAudio.volume * 100));
-    });
-  }
-
   const repeatBtn = document.getElementById('repeatBtn');
   if (repeatBtn) {
     repeatBtn.style.color = repeatMode !== 'off' ? 'var(--green)' : 'var(--text-dim)';
@@ -2643,11 +1379,9 @@ async function bootPlayer() {
   const trackId = params.get('id');
   if (trackId) {
     const result = await playTrack(trackId, { contextHint: null });
-    if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) initShuffleState(currentPlaybackContext, trackId);
-  } else if (params.get('radio') === 'true' || radioIsActive()) {
-    // Rádio: aba dedicada, fila embaralhada da discografia inteira.
-    switchTab('radio');
-    await startRadio();
+    if (shouldAdvanceQueue(result) && shuffleEnabled && currentPlaybackContext) {
+      initShuffleState(currentPlaybackContext, trackId);
+    }
   } else if (els.title) els.title.textContent = 'Nenhuma faixa selecionada';
 }
 
