@@ -1583,3 +1583,172 @@ tr[data-anonymized="1"] td { opacity: 0.65; }
   outline: 2px solid rgba(29, 185, 84, 0.8);
   outline-offset: 2px;
 }
+
+/* ════════════════════════════════════════════════════════════
+   ADM-HAMB (16/12/2026): menu do painel em gaveta retrátil —
+   o botão de três linhas (hambúrguer) no topo abre a sidebar
+   como gaveta deslizante e o X (no cabeçalho da gaveta) fecha.
+   Fecha também com Esc, clique no fundo escurecido ou ao
+   escolher uma seção. A área de conteúdo passa a ocupar a
+   largura inteira em qualquer tela.
+   ════════════════════════════════════════════════════════════ */
+#adminSite .admin-layout { display: block; }
+#adminSite .admin-main {
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto; /* sem coluna de menu, centraliza em telas largas */
+}
+#adminSite .admin-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  width: 264px;
+  max-width: 86vw;
+  padding: 1.25rem 0 1.5rem;
+  background: #000;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  transform: translateX(-105%);
+  visibility: hidden;
+  z-index: 620;
+  overflow-y: auto;
+  transition: transform 0.28s ease, visibility 0s linear 0.28s;
+}
+body.admin-drawer-open #adminSite .admin-sidebar {
+  transform: translateX(0);
+  visibility: visible;
+  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.55);
+  transition: transform 0.28s ease;
+}
+#adminSite .admin-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  z-index: 610;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+body.admin-drawer-open #adminSite .admin-drawer-backdrop {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Botão hambúrguer (três linhas) no topo do conteúdo */
+#adminSite .admin-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #b3b3b3;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+#adminSite .admin-menu-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+#adminSite .admin-menu-toggle:focus-visible {
+  outline: 2px solid rgba(29, 185, 84, 0.8);
+  outline-offset: 1px;
+}
+#adminSite .admin-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+#adminSite .admin-topbar-left h1 { margin: 0; }
+
+/* Botão X no cabeçalho da gaveta */
+#adminSite .admin-menu-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #b3b3b3;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+#adminSite .admin-menu-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+#adminSite .admin-menu-close:focus-visible {
+  outline: 2px solid rgba(29, 185, 84, 0.8);
+  outline-offset: 1px;
+}
+#adminSite .admin-brand-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 1.25rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 1rem;
+}
+#adminSite .admin-brand-row h2 {
+  font-family: 'Playfair Display', serif;
+  color: #fff;
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+/* Celular: substitui a faixa horizontal de pílulas do ADM-NAV
+   pela mesma gaveta (os seletores com #adminSite vencem os do
+   bloco anterior sem depender da ordem) */
+@media (max-width: 640px) {
+  #adminSite .admin-sidebar {
+    width: 264px;
+    max-width: 86vw;
+    height: 100vh;
+    height: 100dvh;
+    position: fixed;
+    top: 0;
+    left: 0;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: none;
+  }
+  #adminSite .admin-nav {
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    gap: 2px;
+    padding: 0 10px;
+  }
+  #adminSite .admin-nav button {
+    width: 100%;
+    white-space: normal;
+    border-radius: 8px;
+    padding: 10px 14px;
+  }
+  #adminSite .admin-nav button.active { border-bottom: none; }
+  #adminSite .admin-main { padding: 1.25rem 1.1rem 110px; }
+  #adminSite .admin-topbar {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  #adminSite .admin-topbar h1 { font-size: 1.5rem; }
+}
+
+/* Respeita quem prefere menos animação */
+@media (prefers-reduced-motion: reduce) {
+  #adminSite .admin-sidebar,
+  #adminSite .admin-drawer-backdrop { transition: none; }
+}
