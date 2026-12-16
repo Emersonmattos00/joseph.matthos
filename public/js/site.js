@@ -41,6 +41,12 @@ import {
   resetRadio
 } from './radio.js';
 
+// RADIO-01 (06/12/2026): coletor canônico da fila da rádio — regra única,
+// testável (tests/radio-queue.test.js). Faixa sem track_number NÃO é mais
+// descartada: recebe a posição na tracklist do álbum. Corrige a divergência
+// "rádio lista 336 × discografia tem 388 áudios completos".
+import { collectRadioTracks } from './radio-queue.js';
+
 // ─────────────────────────────────────────────────────────────
 // ESTADO GLOBAL
 // ─────────────────────────────────────────────────────────────
@@ -68,9 +74,18 @@ function resolveAlbumTracks(album) {
   if (Array.isArray(album.tracks) && album.tracks.length > 0) {
     return album.tracks;
   }
-  const all = Object.values(SITE.tracks || {});
-  return all
-    .filter((t) => t && t.albumId === album.id)
+  // M-3 (auditoria 03/12/2026): SITE.tracks indexa cada faixa 2× (por id e
+  // por "albumId:trackNumber"); o fallback antigo devolvia cada faixa
+  // DUPLICADA. Dedupe por id protege o caso de album.tracks vazio.
+  const seen = new Set();
+  return Object.values(SITE.tracks || {})
+    .filter((t) => {
+      if (!t || t.albumId !== album.id || t.id == null) return false;
+      const key = String(t.id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .sort((a, b) => (a.trackNumber || 0) - (b.trackNumber || 0));
 }
 
@@ -91,32 +106,130 @@ let renewTimer = null;
 let currentAbortController = null;
 let isRenewing = false;
 
-let _rentContext = { albumId: null, trackIndex: null, planId: null, kind: 'track' };
+let _rentContext = { albumId: null, trackIndex: null, trackId: null, planId: null, kind: 'track' };
+
+// ─────────────────────────────────────────────────────────────
+// P-03 (auditoria 03/12/2026): devolve APENAS os planos de aluguel do
+// item aberto no modal. Antes, o modal exibia o pool global (produtos de
+// todas as faixas combinados) — o usuário via preço de outra faixa e, ao
+// confirmar, o backend rejeitava (404 "Produto de aluguel não encontrado
+// para este item"). Faixa → produtos cujo trackId bate com a faixa
+// selecionada; Álbum → produtos cujo albumId bate com o álbum.
+// ─────────────────────────────────────────────────────────────
+function rentalPlansFor(kind) {
+  if (kind === 'track') {
+    const track = findTrackByIndex(_rentContext.albumId, _rentContext.trackIndex);
+    const trackId = _rentContext.trackId || (track ? track.id : null);
+    if (!trackId) return [];
+    return (SITE.rentalPlans || []).filter(
+      (p) => p && p.trackId && String(p.trackId) === String(trackId)
+    );
+  }
+  const albumId = _rentContext.albumId;
+  if (!albumId) return [];
+  return (SITE.albumRentalPlans || []).filter(
+    (p) => p && p.albumId && String(p.albumId) === String(albumId)
+  );
+}
 
 // ─────────────────────────────────────────────────────────────
 // BOOT
 // ─────────────────────────────────────────────────────────────
+// PERF (04/12/2026 — "delays na página principal e em outras áreas"):
+// antes, o boot ESPERAVA /api/public (banco Neon remoto + 5 queries) antes de
+// desenhar qualquer seção — em cold start o usuário ficava segundos vendo a
+// página vazia. Agora:
+//   1. O último catálogo conhecido é salvo em sessionStorage a cada carga
+//      bem-sucedida (snapshot local);
+//   2. No boot, o snapshot é aplicado ANTES da rede → pintura instantânea;
+//   3. /api/public é buscado em segundo plano (agora com queries paralelas e
+//      micro-cache no servidor) e as seções são re-renderizadas com dados
+//      frescos logo em seguida.
+// Todas as funções de render são idempotentes (innerHTML overwrite + guards
+// dataset.bound/carouselInit), então a dupla passada é segura.
+const CATALOG_SNAPSHOT_KEY = 'jm.public.snapshot.v1';
+const CATALOG_SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024; // 2MB — abaixo do limite do sessionStorage
+
+function saveCatalogSnapshot(json) {
+  try {
+    if (!json || json.ok !== true) return;
+    const payload = JSON.stringify({ savedAt: Date.now(), json });
+    if (payload.length > CATALOG_SNAPSHOT_MAX_BYTES) return;
+    sessionStorage.setItem(CATALOG_SNAPSHOT_KEY, payload);
+  } catch { /* quota/Safari privado — segue sem snapshot */ }
+}
+
+function hydrateCatalogSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(CATALOG_SNAPSHOT_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    const json = parsed && parsed.json;
+    if (!json || json.ok !== true) return false;
+    applyPublicJson(json);
+    SITE._catalogHydrated = true;
+    const ageSec = Math.max(0, Math.round((Date.now() - (parsed.savedAt || 0)) / 1000));
+    console.log(`⚡ catálogo pintado do snapshot local (idade: ${ageSec}s)`);
+    return true;
+  } catch { return false; }
+}
+
 async function boot() {
+  // P-02 (auditoria 03/12/2026 — "quebrou, não está aparecendo mais nada"):
+  // cada passo roda isolado: o que falhar é registrado, e o restante continua.
+  let failures = [];
+  const safeRun = (label, fn, sink) => {
+    try {
+      fn();
+    } catch (err) {
+      (sink || failures).push(label);
+      console.error(`❌ boot: passo "${label}" falhou:`, err);
+    }
+  };
+
+  const runCatalogSteps = (sink) => {
+    safeRun('applyContentToSite', applyContentToSite, sink);
+    safeRun('renderDiscography', renderDiscography, sink);
+    safeRun('renderPlaylists', renderPlaylists, sink);
+    safeRun('renderArtistHero', renderArtistHero, sink);
+    safeRun('renderArtistStats', renderArtistStats, sink);
+    safeRun('renderSpotifySections', renderSpotifySections, sink);
+    safeRun('initCarousels', initCarousels, sink);
+    safeRun('bindArtistTabs', bindArtistTabs, sink);
+    safeRun('applyArtistTabFilter', () => applyArtistTabFilter(SITE.artistTab || 'todos'), sink);
+  };
+
+  // 1) Pintura imediata com o último catálogo conhecido (sem esperar rede).
+  const hydrated = hydrateCatalogSnapshot();
+  if (hydrated) runCatalogSteps([]); // falhas aqui são descartáveis — a passada fresca abaixo decide o aviso
+
+  // 2) Dados frescos (usuário + catálogo) em paralelo, em segundo plano.
   try {
     await Promise.allSettled([loadPublicData(), loadUser()]);
     if (!SITE.content) SITE.content = clone(DEFAULT_CONTENT);
+  } catch (err) {
+    console.error('❌ boot: carga de dados falhou:', err);
+  }
 
-    initPlayer();
-    applyContentToSite();
-    renderDiscography();
-    renderPlaylists();
-    renderArtistHero();
-    renderArtistStats();
-    renderSpotifySections();
-    initCarousels();
-    bindArtistTabs();
-    applyArtistTabFilter(SITE.artistTab || 'todos');
-    updateAuthUI();
-    bindGlobalEvents();
+  // 3) Render definitivo com os dados que chegaram (ou com o snapshot,
+  //    se a rede falhou — nunca deixa a página vazia por causa da API).
+  failures = [];
+  safeRun('initPlayer', initPlayer);
+  runCatalogSteps(failures);
+  safeRun('updateAuthUI', updateAuthUI);
+  // AUD-01 (05/12/2026 — "botão de alugar e de assinar não funcionam /
+  // direcionam para o index"): o binding era PULADO quando o catálogo era
+  // hidratado do snapshot (sessionStorage). Mas handlers de evento não
+  // sobrevivem a um reload — na 2ª visita, no F5 e na volta do Mercado
+  // Pago nenhum botão era ligado: "Alugar", "Assinar", login, modais,
+  // tudo morto. bindGlobalEvents roda UMA vez por carga: sempre chamar,
+  // hidratou ou não (guards dataset.bound evitam duplo-bind interno).
+  safeRun('bindGlobalEvents', bindGlobalEvents);
 
-    try {
+  try {
       initRadio({
         isPremium,
+        toast,
         findAlbum,
         findTrackByIndex,
         playFromDiscography,
@@ -147,14 +260,36 @@ async function boot() {
           if (Number.isInteger(idx) && idx >= 0 && idx < playerQueue.length) playerQueueIndex = idx;
         }
       });
-    } catch (err) {
-      console.error('[radio] initRadio falhou:', err);
-    }
-
-    checkAlbumHash();
-    console.log('✅ site.js pronto');
   } catch (err) {
-    console.error('❌ Falha no boot:', err);
+    console.error('[radio] initRadio falhou:', err);
+  }
+
+  try { checkAlbumHash(); } catch (err) { console.error('❌ boot: checkAlbumHash falhou:', err); }
+  try { checkRentParam(); } catch (err) { console.error('❌ boot: checkRentParam falhou:', err); }
+
+  // P-02: se algum passo do boot falhou, avisa o usuário VISIVELMENTE em
+  // vez de deixar a página parecer vazia/quebrada sem explicação.
+  if (failures.length) showBootFailureNotice(failures);
+  console.log('✅ site.js pronto');
+}
+
+function showBootFailureNotice(labels) {
+  try {
+    if (document.getElementById('bootFailNotice')) return;
+    const banner = document.createElement('div');
+    banner.id = 'bootFailNotice';
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9999;background:#2b1414;color:#eee9e0;border:1px solid #a33;border-radius:10px;padding:0.75rem 1.25rem;font-size:0.85rem;max-width:90vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.4);';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Recarregar';
+    btn.style.cssText = 'margin-left:0.5rem;cursor:pointer;background:var(--accent,#d4af37);color:#0b0a0c;border:0;border-radius:6px;padding:0.25rem 0.6rem;font-weight:600;';
+    btn.addEventListener('click', () => location.reload());
+    banner.appendChild(document.createTextNode(`Parte da página não carregou (${labels.join(', ')}). `));
+    banner.appendChild(btn);
+    document.body.appendChild(banner);
+  } catch (err) {
+    console.error('❌ boot: banner de falha não pôde ser exibido:', err);
   }
 }
 
@@ -179,116 +314,281 @@ function deepMerge(target, source) {
 // ─────────────────────────────────────────────────────────────
 // FETCH
 // ─────────────────────────────────────────────────────────────
+// PERF: aplica o payload de /api/public no estado SITE (usado pelo boot para
+// pintura instantânea via snapshot e pela carga em segundo plano).
+// CAT-04: re-renderiza as seções do catálogo após uma recuperação via retry
+// (mesmos passos do boot, cada um isolado — render é idempotente).
+// site.js é um ES module: as funções vivem no escopo do módulo (não em
+// window), então a lista referencia as próprias funções diretamente.
+function rerenderCatalogSections() {
+  const steps = [
+    applyContentToSite, renderDiscography, renderPlaylists,
+    renderArtistHero, renderArtistStats, renderSpotifySections,
+    () => applyArtistTabFilter(SITE.artistTab || 'todos'),
+    initCarousels
+  ];
+  for (const fn of steps) {
+    try { if (typeof fn === 'function') fn(); }
+    catch (err) { console.warn(`[public] re-render falhou em ${fn.name || 'passo'}:`, err); }
+  }
+}
+
+function applyPublicJson(json) {
+  // CAT-01 (04/12/2026 — "nenhum álbum encontrado no banco"): uma carga
+  // bem-sucedida limpa a flag de erro, para que "0 álbuns" significue de
+  // fato "nenhum álbum publicado no banco" e não uma falha de rede antiga.
+  // CAT-03: a API pode também informar albumsError=true (falha transitória
+  // de banco no servidor) — nesse caso a UI mostra indisponibilidade,
+  // mesmo com ok:true.
+  SITE._catalogError = json.albumsError === true;
+  // CAT-07 (05/12/2026 — "R$ 0 nos planos"): plansError=true significa que a
+  // consulta de planos falhou no servidor — a UI NÃO deve inventar preço.
+  SITE._plansUnavailable = json.plansError === true;
+  SITE.content = json.content && typeof json.content === 'object'
+    ? deepMerge(clone(DEFAULT_CONTENT), json.content)
+    : clone(DEFAULT_CONTENT);
+
+  SITE.albums = Array.isArray(json.albums) ? json.albums : [];
+  console.log('🔥 Álbuns carregados:', SITE.albums.length);
+
+  SITE.tracks = {};
+  if (Array.isArray(json.tracks)) {
+    for (const t of json.tracks) {
+      if (!t) continue;
+      if (t.id) SITE.tracks[t.id] = t;
+      if (t.albumId && t.trackNumber != null) {
+        SITE.tracks[`${t.albumId}:${t.trackNumber}`] = t;
+      }
+    }
+  }
+
+  SITE.plans = {};
+  if (Array.isArray(json.plans)) {
+    for (const p of json.plans) {
+      if (!p || !p.id) continue;
+      const nameLower = String(p.name || '').toLowerCase();
+      let kind = null;
+      if (nameLower.includes('anual') || nameLower.includes('annual') || nameLower.includes('ano')) {
+        kind = 'anual';
+      } else if (nameLower.includes('mensal') || nameLower.includes('monthly') || nameLower.includes('mês') || nameLower.includes('mes') || nameLower.includes('premium') || nameLower.includes('pro')) {
+        kind = 'premium';
+      }
+
+      SITE.plans[p.id] = {
+        ...p,
+        kind,
+        priceCents: Number(p.priceCents) || 0,
+        available: p.available !== false && (kind === null || Number(p.priceCents) > 0)
+      };
+    }
+  }
+
+  SITE.rentalPlans = [];
+  SITE.albumRentalPlans = [];
+
+  // P-03 (auditoria 03/12/2026 — "preço por faixa incoerente"):
+  // cada produto de aluguel pertence a UMA faixa OU a um álbum
+  // (rental_products: trackId XOR albumId). Os pools guardam todos os
+  // produtos SEM dedupe por label/duração — faixas diferentes podem ter
+  // preços diferentes para a mesma duração, e o dedupe antigo fazia a
+  // faixa B exibir o preço da faixa A. A filtragem correta por
+  // faixa/álbum acontece em rentalPlansFor(), na abertura do modal.
+  if (Array.isArray(json.rentalPlans) && json.rentalPlans.length) {
+    const allPlans = json.rentalPlans
+      .filter((p) => p && p.id && p.available !== false && Number(p.price) > 0)
+      .map((p) => ({
+        id: String(p.id),
+        label: String(p.label || p.id),
+        days: Number(p.days) || 1,
+        hours: Number(p.hours) || 0,
+        price: Number(p.price) || 0,
+        priceCents: Number(p.priceCents) || Math.round((Number(p.price) || 0) * 100),
+        popular: !!p.popular,
+        available: true,
+        trackId: p.trackId || null,
+        albumId: p.albumId || null
+      }))
+      .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i);
+
+    SITE.rentalPlans = allPlans.filter((p) => p.trackId);
+    SITE.albumRentalPlans = allPlans.filter((p) => p.albumId);
+  }
+
+  if (!SITE.rentalPlans.length) {
+    // Sem produtos de faixa no banco: mantém apenas os metadados de
+    // exibição (price 0 / available false). rentalPlansFor() devolve
+    // lista vazia para qualquer faixa, e o modal mostra
+    // "indisponível" — nunca o preço de outra faixa.
+    SITE.rentalPlans = RENTAL_PLANS_FALLBACK.map((p) => ({
+      ...p,
+      price: 0,
+      available: false,
+      trackId: null,
+      albumId: null
+    }));
+  }
+  // P-03: sem fallback fabricado para álbuns. Antes, os planos de faixa
+  // viravam planos de álbum com albumId 'fallback' — que jamais passaria
+  // na validação do backend (payments exige product.albumId === albumId)
+  // e só gerava 404 no checkout. Sem produtos de álbum reais, a aba
+  // "Álbum inteiro" fica desabilitada.
+}
+
+async function fetchPublicCatalog() {
+  // PERF (04/12/2026): sem "?t=Date.now()" e sem cache:'no-store' — o
+  // cache-buster forçava uma ida completa ao banco a CADA visita. A API
+  // agora define Cache-Control público curto + micro-cache no servidor,
+  // e o snapshot em sessionStorage cobre a pintura instantânea.
+  const response = await fetch('/api/public', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' }
+  });
+
+  if (!response.ok) {
+    // DB-01: inclui o código de erro da API (ex.: [DATABASE_NOT_CONFIGURED])
+    // para o console ficar diagnosticável sem acesso aos logs da Vercel.
+    // DEPLOY-STALE (07/12/2026 — 3ª rodada "deu ruim"): o backend atual
+    // SEMPRE carimba "build" nas respostas JSON (200 e 500). Resposta de
+    // erro SEM "build" (ou corpo não-JSON, ex.: página FUNCTION_INVOCATION_FAILED
+    // da Vercel) = função ANTIGA em produção. O erro antigo devolvia "error"
+    // como OBJETO — que aparecia como [[object Object]] no console.
+    let apiErrorCode = null;   // string (backend atual) ou objeto (backend antigo)
+    let apiBuild = null;       // carimbo de versão (só no backend atual)
+    let bodyIsJson = false;
+    try {
+      const body = await response.json();
+      bodyIsJson = true;
+      apiErrorCode = body?.error ?? null;
+      apiBuild = body?.build ?? null;
+    } catch { /* corpo não-JSON — típico de página HTML de erro da Vercel */ }
+
+    SITE._backendStale = !apiBuild;
+    if (!apiBuild) {
+      console.warn('[public] Backend em produção está DESATUALIZADO '
+        + '(resposta de erro sem carimbo "build"'
+        + (bodyIsJson ? '' : '; corpo não-JSON — típico de FUNCTION_INVOCATION_FAILED')
+        + '). O código corrigido não foi aplicado: refaça o deploy do PACOTE COMPLETO '
+        + '(api/ + public/ + vercel.json + package.json — veja LEIA-ME).');
+    }
+
+    let codeText = '';
+    if (apiErrorCode != null) {
+      if (typeof apiErrorCode === 'object') {
+        // Backend antigo: "error" é objeto → mostre o JSON real no console
+        // em vez de [[object Object]].
+        try { codeText = ` [${JSON.stringify(apiErrorCode).slice(0, 140)}]`; }
+        catch { codeText = ' [erro-objeto]'; }
+      } else {
+        codeText = ` [${String(apiErrorCode)}]`;
+      }
+    }
+    const err = new Error(`Erro HTTP ${response.status} ao carregar catálogo.${codeText}`);
+    err.backendStale = !apiBuild;
+    err.bodyWasJson = bodyIsJson;
+    throw err;
+  }
+
+  const json = await response.json();
+
+  if (!json || json.ok !== true) {
+    throw new Error(json?.error || 'Resposta inválida da API pública.');
+  }
+
+  // DEPLOY-STALE: resposta 200 também tem carimbo no backend atual. Sem ele,
+  // o catálogo pode até renderizar, mas com código/API antigos em produção.
+  SITE._backendStale = !json.build;
+  if (!json.build) {
+    console.warn('[public] Backend antigo detectado (resposta 200 sem "build") '
+      + '— refaça o deploy do pacote completo para atualizar as funções da API.');
+  }
+
+  // CAT-03: albumsError=true significa que a consulta de álbuns falhou
+  // no servidor (Neon transitório). Tratamos como falha para o usuário
+  // (aviso de indisponibilidade) e tentamos novamente em segundo plano.
+  if (json.albumsError === true) {
+    throw new Error('CATALOG_ALBUMS_ERROR');
+  }
+
+  return json;
+}
+
+// CAT-04 (04/12/2026): auto-retry EM SEGUNDO PLANO com backoff — quedas
+// transitórias do Neon (cold start, instabilidade de rede) se resolvem
+// sozinhas em até ~21s sem o usuário recarregar a página. Importante:
+// os retries NUNCA bloqueiam o boot — a primeira pintura acontece com o
+// snapshot/default imediatamente, e a recuperação re-renderiza as seções.
+let catalogRetryTimer = null;
+function scheduleCatalogRetries() {
+  if (catalogRetryTimer) return; // já existe uma fila de tentativas em curso
+  const RETRY_DELAYS_MS = [3000, 6000, 12000];
+  let i = 0;
+  const tick = async () => {
+    catalogRetryTimer = null;
+    try {
+      const json = await fetchPublicCatalog();
+      applyPublicJson(json);
+      SITE._catalogHydrated = false;
+      saveCatalogSnapshot(json);
+      rerenderCatalogSections();
+      console.log(`[public] catálogo recuperado automaticamente (retry ${i + 1})`);
+    } catch (err) {
+      console.error(`[public] retry ${i + 1} falhou:`, err.message);
+      i++;
+      if (i < RETRY_DELAYS_MS.length) catalogRetryTimer = setTimeout(tick, RETRY_DELAYS_MS[i]);
+      else console.warn('[public] catálogo indisponível após todas as tentativas.');
+    }
+  };
+  catalogRetryTimer = setTimeout(tick, RETRY_DELAYS_MS[0]);
+}
+
+// CAT-06 (04/12/2026): botão "Tentar novamente" na caixa de erro do catálogo —
+// o usuário não precisa mais recarregar a página manualmente; o clique zera a
+// fila de retries em curso e força uma nova carga imediata. Exposto em
+// window porque site.js é ES module e o botão é criado via innerHTML.
+async function retryCatalogNow() {
+  try {
+    if (catalogRetryTimer) {
+      clearTimeout(catalogRetryTimer);
+      catalogRetryTimer = null;
+    }
+    await loadPublicData();
+    rerenderCatalogSections();
+  } catch (err) {
+    console.warn('[public] retry manual falhou:', err);
+  }
+}
+if (typeof window !== 'undefined') {
+  window.__retryCatalog = retryCatalogNow;
+}
+
 async function loadPublicData() {
   try {
-    const response = await fetch(`/api/public?t=${Date.now()}`, {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Erro HTTP ${response.status} ao carregar catálogo.`);
-    }
-
-    const json = await response.json();
-
-    if (!json || json.ok !== true) {
-      throw new Error(json?.error || 'Resposta inválida da API pública.');
-    }
-
-    SITE.content = json.content && typeof json.content === 'object'
-      ? deepMerge(clone(DEFAULT_CONTENT), json.content)
-      : clone(DEFAULT_CONTENT);
-
-    SITE.albums = Array.isArray(json.albums) ? json.albums : [];
-    console.log('🔥 Álbuns carregados:', SITE.albums.length);
-
-    SITE.tracks = {};
-    if (Array.isArray(json.tracks)) {
-      for (const t of json.tracks) {
-        if (!t) continue;
-        if (t.id) SITE.tracks[t.id] = t;
-        if (t.albumId && t.trackNumber != null) {
-          SITE.tracks[`${t.albumId}:${t.trackNumber}`] = t;
-        }
-      }
-    }
-
-    SITE.plans = {};
-    if (Array.isArray(json.plans)) {
-      for (const p of json.plans) {
-        if (!p || !p.id) continue;
-        const nameLower = String(p.name || '').toLowerCase();
-        let kind = null;
-        if (nameLower.includes('anual') || nameLower.includes('annual') || nameLower.includes('ano')) {
-          kind = 'anual';
-        } else if (nameLower.includes('mensal') || nameLower.includes('monthly') || nameLower.includes('mês') || nameLower.includes('mes') || nameLower.includes('premium') || nameLower.includes('pro')) {
-          kind = 'premium';
-        }
-
-        SITE.plans[p.id] = {
-          ...p,
-          kind,
-          priceCents: Number(p.priceCents) || 0,
-          available: p.available !== false && (kind === null || Number(p.priceCents) > 0)
-        };
-      }
-    }
-
-    SITE.rentalPlans = [];
-    SITE.albumRentalPlans = [];
-
-    if (Array.isArray(json.rentalPlans) && json.rentalPlans.length) {
-      const allPlans = json.rentalPlans
-        .filter((p) => p && p.id && p.available !== false && Number(p.price) > 0)
-        .map((p) => ({
-          id: String(p.id),
-          label: String(p.label || p.id),
-          days: Number(p.days) || 1,
-          hours: Number(p.hours) || 0,
-          price: Number(p.price) || 0,
-          priceCents: Number(p.priceCents) || Math.round((Number(p.price) || 0) * 100),
-          popular: !!p.popular,
-          available: true,
-          trackId: p.trackId || null,
-          albumId: p.albumId || null
-        }));
-
-      const dedupe = (arr) => {
-        const seen = new Set();
-        return arr.filter((p) => {
-          const key = `${p.label}|${p.days}|${p.hours}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      };
-
-      SITE.rentalPlans = dedupe(allPlans.filter((p) => p.trackId));
-      SITE.albumRentalPlans = dedupe(allPlans.filter((p) => p.albumId));
-    }
-
-    if (!SITE.rentalPlans.length) {
-      SITE.rentalPlans = RENTAL_PLANS_FALLBACK.map((p) => ({
-        ...p,
-        price: 0,
-        available: false,
-        trackId: null,
-        albumId: null
-      }));
-    }
-    if (!SITE.albumRentalPlans.length) {
-      SITE.albumRentalPlans = SITE.rentalPlans.map((p) => ({
-        ...p,
-        id: `album:${p.id}`,
-        trackId: null,
-        albumId: 'fallback'
-      }));
-    }
+    const json = await fetchPublicCatalog();
+    applyPublicJson(json);
+    SITE._catalogHydrated = false;
+    saveCatalogSnapshot(json);
   } catch (err) {
     console.error('[public] falha:', err);
+    // CAT-01: marca que a última tentativa de catálogo FALHOU — a UI usa esta
+    // flag para mostrar "catálogo indisponível" em vez de "nenhum álbum no
+    // banco", que enganava o diagnóstico (API fora ≠ banco vazio).
+    SITE._catalogError = true;
+    // CAT-07: sem carga bem-sucedida, os preços reais dos planos estão
+    // indisponíveis — o modal mostra "—" em vez de "R$ 0" (que parecia
+    // promoção/grátis e confundia o usuário).
+    SITE._plansUnavailable = true;
+
+    // CAT-04: agenda a recuperação automática em segundo plano.
+    scheduleCatalogRetries();
+
+    // PERF: se já pintamos com o snapshot local, NÃO apagamos o que está na
+    // tela por causa de uma falha transitória de rede — o visitante continua
+    // vendo o catálogo (dados públicos) em vez de uma página vazia.
+    if (SITE._catalogHydrated) {
+      console.warn('[public] mantendo catálogo do snapshot local (API indisponível).');
+      return;
+    }
     SITE.content = clone(DEFAULT_CONTENT);
     SITE.albums = [];
     SITE.tracks = {};
@@ -298,18 +598,38 @@ async function loadPublicData() {
   }
 }
 
-async function loadUser() {
-  if (!isProductionMode()) {
-    SITE.user = null;
-    SITE.rentals = [];
-    const loginBtn = document.getElementById('loginBtn');
-    const signupBtn = document.getElementById('signupBtn');
-    if (loginBtn) loginBtn.style.display = 'none';
-    if (signupBtn) signupBtn.style.display = 'none';
-    return;
-  }
+// P1 (auditoria 28/11/2026): o access token dura 15 min e NADA no cliente
+// chamava POST /api/auth?action=refresh — a sessão morria a cada carregamento
+// após 15 min, apesar do cookie de refresh de 30 dias. Tenta renovar uma
+// única vez quando o /me devolve 401 (guard evita loop de retry).
+let _refreshAttempted = false;
+async function tryRefreshSession() {
+  if (_refreshAttempted) return false;
+  _refreshAttempted = true;
   try {
-    const r = await fetch('/api/auth?action=me', { credentials: 'include' });
+    const r = await fetch('/api/auth?action=refresh', { method: 'POST', credentials: 'include' });
+    if (!r.ok) return false;
+    const j = await r.json().catch(() => null);
+    return j?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+async function loadUser() {
+  // D-01 (auditoria 04/12/2026): o guard de "modo não produção" anulava a
+  // sessão em localhost — logo após o cadastro, loadUser() sobrescrevia
+  // SITE.user com null e a interface nunca mostrava o usuário logado
+  // (chip, plano, aluguéis). A API de sessão funciona em qualquer host
+  // (cookies httpOnly), então o carregamento passa a ser uniforme.
+  try {
+    let r = await fetch('/api/auth?action=me', { credentials: 'include' });
+    if (r.status === 401) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        r = await fetch('/api/auth?action=me', { credentials: 'include' });
+      }
+    }
     if (r.status === 401) {
       SITE.user = null;
       SITE.rentals = [];
@@ -321,8 +641,9 @@ async function loadUser() {
     }
     const json = await r.json();
     if (json.ok && json.user) {
-      SITE.user = json.user;
-      SITE.rentals = Array.isArray(json.rentals) ? json.rentals : [];
+      // F-01: o plano vem no topo da resposta do backend
+      SITE.user = { ...json.user, plan: json.plan, planDegraded: json.planDegraded };
+      SITE.rentals = Array.isArray(json.rentals) ? json.rentals : []; // F-02: backend passa a devolver
     } else {
       SITE.user = null;
       SITE.rentals = [];
@@ -392,41 +713,14 @@ function findTrackByIndex(albumId, realTrackIndexOrId) {
 }
 
 function collectAllTracks() {
-  const out = [];
-  const seen = new Set();
-
-  for (const album of SITE.albums || []) {
-    if (!album?.id) continue;
-
-    const tracks = resolveAlbumTracks(album);
-
-    for (const track of tracks) {
-      if (!track || track.id == null) continue;
-
-      const trackId = String(track.id).trim();
-      if (!trackId) continue;
-
-      const rawIndex = track.trackNumber ?? track.trackIndex;
-      const trackIndex = Number(rawIndex);
-
-      if (rawIndex == null || !Number.isInteger(trackIndex) || trackIndex < 0) {
-        continue;
-      }
-
-      if (seen.has(trackId)) continue;
-      seen.add(trackId);
-
-      out.push({
-        albumId: String(album.id),
-        trackId,
-        trackIndex,
-        title: track.title || '—',
-        albumTitle: album.title || ''
-      });
-    }
-  }
-
-  return out;
+  // RADIO-01 (06/12/2026): regra movida para js/radio-queue.js (coletor
+  // canônico, puro e testado). Antes, qualquer faixa com track_number
+  // NULL/negativo era descartada AQUI — faixas importadas em massa nasceram
+  // sem número (schema não obriga) e a rádio do index ficava menor que o
+  // catálogo (336 × 388). A resolução ao tocar continua por trackId
+  // (findTrackByIndex prioriza id), então o fallback de índice é inócuo
+  // para a reprodução — apenas garante que nenhuma faixa suma da fila.
+  return collectRadioTracks(SITE.albums, resolveAlbumTracks);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -554,7 +848,10 @@ function renderArtistHero() {
   const c = SITE.content;
 
   if (avatar) {
-    const imageUrl = 'https://pub-9eaf26fd8c784a62bae2457a45edc7d2.r2.dev/assets/img/avatarjm.webp';
+    // AUDIT 06/12/2026: era fixado em pub-…r2.dev (CDN legado) — o avatar é
+    // asset local do site; URL relativa funciona em qualquer domínio/CDN
+    // (josephmatthos.com.br, Render, localhost) sem dependência de bucket.
+    const imageUrl = 'assets/img/avatar.webp';
     const safe = safeMediaUrl(imageUrl);
 
     if (safe) {
@@ -701,7 +998,27 @@ function initCarousels() {
 
     const grid = section.querySelector('.amz-grid');
     if (!grid) return;
-    if (grid.dataset.carouselInit === '1') return;
+
+    // CAT-05 (04/12/2026): modo não-destrutivo — a grade original PERMANECE
+    // no DOM (escondida) como fonte de dados. Antes, grid.remove() apagava
+    // #gridLancamentos depois do boot, e a recuperação automática do catálogo
+    // (CAT-04) não tinha mais onde pintar. Agora: re-render escreve na grade
+    // escondida e a chamada seguinte ao initCarousels sincroniza o carrossel.
+    if (grid.dataset.carouselInit === '1') {
+      // MODO REFRESH: sincroniza o track visível com o novo conteúdo da grade.
+      // Só age quando a grade tem conteúdo NOVO (re-render da recuperação);
+      // um refresh com grade vazia é no-op — não pode limpar o track, porque
+      // após o 1º init a grade fica vazia (os cards moram no track).
+      const track = section.querySelector('.amz-carousel-track');
+      if (!track) return;
+      const fresh = Array.from(grid.children);
+      if (fresh.length === 0) return;
+      Array.from(track.children).forEach((c) => c.remove());
+      fresh.forEach((child) => track.appendChild(child));
+      grid.style.display = 'none';
+      track.dispatchEvent(new Event('scroll')); // atualiza setas
+      return;
+    }
     grid.dataset.carouselInit = '1';
 
     const wrapper = document.createElement('div');
@@ -713,7 +1030,9 @@ function initCarousels() {
     wrapper.appendChild(track);
 
     Array.from(grid.children).forEach((child) => track.appendChild(child));
-    grid.remove();
+    // CAT-05: esconde a grade sem removê-la (era grid.remove()).
+    grid.style.display = 'none';
+    wrapper.appendChild(grid);
 
     const prevBtn = nav.querySelector('[data-carousel-prev]') || nav.querySelectorAll('.amz-arrow')[0];
     const nextBtn = nav.querySelector('[data-carousel-next]') || nav.querySelectorAll('.amz-arrow')[1];
@@ -766,12 +1085,29 @@ function renderSpotifySections() {
   const lancamentosEl = document.getElementById('gridLancamentos');
   if (lancamentosEl) {
     if (albums.length === 0) {
-      lancamentosEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado no banco.</p>';
+      // CAT-01: mensagem depende da causa — erro de rede ≠ banco sem álbuns.
+      // CAT-06: caixa de erro com botão "Tentar novamente" (sem depender de
+      // recarga manual da página).
+      lancamentosEl.innerHTML = SITE._catalogError
+        ? '<div class="catalog-error-box">'
+          + '<p>Catálogo temporariamente indisponível (falha ao consultar o servidor).</p>'
+          + (SITE._backendStale
+            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> o servidor respondeu com uma versão ANTIGA do backend '
+              + '(sem carimbo de versão). O deploy do código corrigido não foi aplicado — refaça o deploy do pacote completo '
+              + '(api/ + public/ + vercel.json + package.json) e verifique /api/health.</p>'
+            : '')
+          + '<p class="catalog-error-hint">Tentando reconectar automaticamente… ou clique abaixo.</p>'
+          + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button>'
+          + '</div>'
+        : '<p style="color:white; text-align:center;">Nenhum álbum publicado no catálogo ainda.<br><small style="color:#a7a7a7;">Em breve novos lançamentos por aqui.</small></p>';
+
+      const retryBtnL = lancamentosEl.querySelector('[data-action="retry-catalog"]');
+      if (retryBtnL) retryBtnL.addEventListener('click', retryCatalogNow);
     } else {
       lancamentosEl.innerHTML = albums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
+            <img src="${esc(safeMediaUrl(a.coverUrl) || 'assets/img/tema.webp')}" alt="${esc(a.title)}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -797,12 +1133,21 @@ function renderSpotifySections() {
   if (albunsRecentesEl) {
     const sortedAlbums = [...albums].slice(0, 8);
     if (sortedAlbums.length === 0) {
-      albunsRecentesEl.innerHTML = '<p style="color:white; text-align:center;">Nenhum álbum encontrado.</p>';
+      albunsRecentesEl.innerHTML = SITE._catalogError
+        ? '<div class="catalog-error-box"><p>Catálogo temporariamente indisponível.</p>'
+          + (SITE._backendStale
+            ? '<p class="catalog-error-hint"><strong>Diagnóstico:</strong> backend ANTIGO em produção — refaça o deploy do pacote completo (veja /api/health).</p>'
+            : '')
+          + '<button type="button" class="catalog-retry-btn" data-action="retry-catalog">Tentar novamente</button></div>'
+        : '<p style="color:white; text-align:center;">Nenhum álbum publicado ainda.</p>';
+
+      const retryBtnR = albunsRecentesEl.querySelector('[data-action="retry-catalog"]');
+      if (retryBtnR) retryBtnR.addEventListener('click', retryCatalogNow);
     } else {
       albunsRecentesEl.innerHTML = sortedAlbums.map((a) => `
-        <div class="spotify-card" data-spotify-card data-album-id="${a.id}" style="cursor:pointer;">
+        <div class="spotify-card" data-spotify-card data-album-id="${esc(a.id)}" style="cursor:pointer;">
           <div class="spotify-card-cover">
-            <img src="${a.coverUrl || 'assets/img/tema.webp'}" alt="${a.title}" loading="lazy">
+            <img src="${esc(safeMediaUrl(a.coverUrl) || 'assets/img/tema.webp')}" alt="${esc(a.title)}" loading="lazy">
           </div>
           <div class="spotify-card-title">${esc(a.title)}</div>
           <div class="spotify-card-sub">Joseph Matthos</div>
@@ -891,7 +1236,16 @@ function renderPlans() {
   const plans = SITE.content?.planos?.plans || [];
   const currentPlan = SITE.user?.plan || 'free';
   const userIsPremium = currentPlan === 'premium' || currentPlan === 'anual';
-  grid.innerHTML = plans.map((p) => {
+  // CAT-07 (05/12/2026 — "R$ 0 nos planos"): preço de plano pago SEM dado da
+  // API é exibido como "—" (nunca "R$ 0", que parecia plano grátis). Quando a
+  // causa é indisponibilidade (API fora/plansError), um banner com botão
+  // "Tentar novamente" explica e oferece ação imediata.
+  const plansUnavailable = SITE._plansUnavailable === true;
+  const banner = plansUnavailable
+    ? '<div class="plans-unavailable-banner"><span>⚠ Não foi possível carregar os preços agora.</span>'
+      + '<button type="button" class="btn btn-outline" data-retry-plans>Tentar novamente</button></div>'
+    : '';
+  grid.innerHTML = banner + plans.map((p) => {
     let priceInfo = SITE.plans[p.id];
     if (!priceInfo && (p.id === 'premium' || p.id === 'anual')) {
       const foundId = Object.keys(SITE.plans).find((id) => SITE.plans[id].kind === p.id);
@@ -899,11 +1253,17 @@ function renderPlans() {
     }
     priceInfo = priceInfo || {};
     const cents = Number(priceInfo.priceCents) || 0;
-    const interval = priceInfo.interval;
-    const planKind = priceInfo.kind || (p.id === 'premium' || p.id === 'anual' ? p.id : null);
+    // P-04 (auditoria 03/12/2026): a API devolve intervalUnit/intervalCount —
+    // o campo "interval" não existe e o sufixo "/mês"/"/ano" dependia só do
+    // nome do plano. Agora deriva o tipo também do intervalo.
+    const intervalUnit = priceInfo.intervalUnit || priceInfo.interval;
+    const kindFromInterval = intervalUnit === 'month' ? 'premium' : intervalUnit === 'year' ? 'anual' : null;
+    const planKind = priceInfo.kind || kindFromInterval || (p.id === 'premium' || p.id === 'anual' ? p.id : null);
     const available = priceInfo.available !== false && (p.id === 'free' || cents > 0);
-    const priceText = cents > 0 ? formatPrice(cents / 100) : 'R$ 0';
-    const suffixText = planKind === 'premium' || interval === 'month' ? '/mês' : planKind === 'anual' || interval === 'year' ? '/ano' : '';
+    const isFreePlan = p.id === 'free';
+    const priceMissing = !isFreePlan && !(cents > 0);
+    const priceText = cents > 0 ? formatPrice(cents / 100) : (isFreePlan ? 'R$ 0' : '—');
+    const suffixText = planKind === 'premium' || intervalUnit === 'month' ? '/mês' : planKind === 'anual' || intervalUnit === 'year' ? '/ano' : '';
     const isCurrent = SITE.user && (currentPlan === p.id || currentPlan === planKind);
     const isPaidPlan = planKind === 'premium' || planKind === 'anual' || p.id === 'premium' || p.id === 'anual';
     const isManageView = userIsPremium && isPaidPlan;
@@ -915,7 +1275,7 @@ function renderPlans() {
     return `<div class="plan-card ${p.featured ? 'featured' : ''} ${isCurrent ? 'is-current' : ''}">
       ${p.badge ? `<div class="plan-badge">${esc(p.badge)}</div>` : ''}
       <div class="plan-name">${esc(p.name)}</div>
-      <div class="plan-price">${esc(priceText)}<small>${esc(suffixText)}</small></div>
+      <div class="plan-price">${esc(priceText)}${priceMissing ? '<small class="plan-price-missing">preço não carregado</small>' : `<small>${esc(suffixText)}</small>`}</div>
       <p class="plan-desc">${esc(p.desc)}</p>
       <ul class="plan-features">${(p.features || []).map((f) => `<li class="${f.ok ? '' : 'no'}">${esc(f.text)}</li>`).join('')}</ul>
       <button class="btn ${p.featured ? 'btn-primary' : 'btn-outline'} btn-block" ${disabled ? 'disabled style="opacity:0.6;cursor:default;"' : dataAttrs}>${esc(ctaText)}</button>
@@ -930,6 +1290,17 @@ function renderPlans() {
     if (btn.dataset.bound === '1') return;
     btn.dataset.bound = '1';
     btn.addEventListener('click', () => { closeModal('plansModal'); openManageModal(); });
+  });
+  // CAT-07: botão "Tentar novamente" do banner de preços indisponíveis.
+  grid.querySelectorAll('[data-retry-plans]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Recarregando...';
+      await retryCatalogNow();
+      renderPlans();
+    });
   });
 }
 
@@ -1129,7 +1500,9 @@ function openRentModal(albumId, trackIndex) {
   const albumRented = SITE.rentals.some((r) => r.trackKey === `album:${albumId}` && new Date(r.expiresAt).getTime() > Date.now());
   if (albumRented) { toast('Você já alugou este álbum.', '✓'); return; }
   const initialKind = (track && !trackRented) ? 'track' : 'album';
-  _rentContext = { albumId, trackIndex: realIndex, kind: initialKind, planId: null };
+  // P-03: trackId explícito no contexto — rentalPlansFor() filtra os
+  // produtos de aluguel pela faixa/álbum exibidos no modal.
+  _rentContext = { albumId, trackIndex: realIndex, trackId: track ? track.id : null, kind: initialKind, planId: null };
   const titleEl = document.getElementById('rentModalTitle');
   if (titleEl) titleEl.innerHTML = `Alugar <span class="gold">${initialKind === 'track' ? 'faixa' : 'álbum'}</span>`;
   const subEl = document.getElementById('rentModalSub');
@@ -1193,10 +1566,12 @@ function updateRentHeader(kind) {
 function renderRentOptions(kind) {
   const optionsEl = document.getElementById('rentOptions');
   if (!optionsEl) return;
-  const plans = kind === 'track' ? SITE.rentalPlans : SITE.albumRentalPlans;
-  if (!plans.length) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>`; return; }
+  // P-03: apenas os planos do item aberto (faixa ou álbum) — nunca o pool global.
+  const plans = rentalPlansFor(kind);
+  const targetLabel = kind === 'track' ? 'para esta faixa' : 'para este álbum';
+  if (!plans.length) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel indisponível ${targetLabel}. Considere assinar o Premium.</p>`; return; }
   const hasAny = plans.some((p) => p.available);
-  if (!hasAny) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível.</p>`; return; }
+  if (!hasAny) { optionsEl.innerHTML = `<p class="hint" style="color:var(--warning,#f0a100);text-align:center;padding:1rem;">Aluguel temporariamente indisponível ${targetLabel}.</p>`; return; }
   if (!_rentContext.planId || !plans.find((p) => p.id === _rentContext.planId)) {
     const popular = plans.find((p) => p.popular) || plans.find((p) => p.days === 3) || plans[0];
     _rentContext.planId = popular?.id || null;
@@ -1205,7 +1580,10 @@ function renderRentOptions(kind) {
     const disabled = !p.available;
     const selected = p.id === _rentContext.planId;
     const priceText = p.available ? esc(formatPrice(p.price)) : '<span style="color:var(--text-dim);font-size:0.85rem;">Indisponível</span>';
-    const showPopular = p.popular || (p.days === 3);
+    // Tag "Mais popular" só quando o produto está marcado como popular no
+    // banco — antes, qualquer plano de 3 dias ganhava a tag (múltiplas
+    // tags incoerentes no mesmo modal).
+    const showPopular = p.popular === true;
     return `<label class="rent-option ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}" data-plan="${esc(p.id)}" ${disabled ? 'style="opacity:0.5;cursor:not-allowed;"' : ''}><input type="radio" name="rent-plan" value="${esc(p.id)}" ${selected ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><span class="rent-option-label">${esc(p.label)}</span><span class="rent-option-sub">Acesso por ${p.days} dia${p.days > 1 ? 's' : ''}</span></span><span class="rent-option-price">${priceText}</span>${showPopular && p.available ? '<span class="popular-tag">Mais popular</span>' : ''}</label>`;
   }).join('');
   optionsEl.querySelectorAll('input[name="rent-plan"]:not(:disabled)').forEach((radio) => {
@@ -1216,27 +1594,72 @@ function renderRentOptions(kind) {
   });
 }
 
+let _rentCheckoutInFlight = false;
+let _subscriptionCheckoutInFlight = false;
+
+function getCheckoutAttemptKey(scope, fingerprint) {
+  const storageKey = `jm:checkout:${scope}:${fingerprint}`;
+  const now = Date.now();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+    if (saved && typeof saved.key === 'string' && Number(saved.createdAt) > now - 15 * 60 * 1000) {
+      return saved.key;
+    }
+  } catch {}
+
+  const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `jm-${now}-${Math.random().toString(36).slice(2, 14)}`;
+  try { sessionStorage.setItem(storageKey, JSON.stringify({ key, createdAt: now })); } catch {}
+  return key;
+}
+
+function clearCheckoutAttemptKey(scope, fingerprint) {
+  try { sessionStorage.removeItem(`jm:checkout:${scope}:${fingerprint}`); } catch {}
+}
+
 async function confirmRent(e) {
   if (e) e.preventDefault();
+  if (_rentCheckoutInFlight) return;
   const errEl = document.getElementById('rentError');
   if (!SITE.user) { closeModal('rentModal'); toast('Entre na sua conta para alugar.', 'ℹ'); openModal('loginModal'); return; }
   if (!_rentContext.albumId || !_rentContext.planId) { if (errEl) errEl.textContent = 'Escolha um período.'; return; }
-  const plans = _rentContext.kind === 'track' ? SITE.rentalPlans : SITE.albumRentalPlans;
+  // P-03: busca o plano selecionado APENAS entre os planos do item aberto
+  // — evita enviar ao backend um planId de outra faixa (que resultaria em
+  // 404 "Produto de aluguel não encontrado para este item").
+  const plans = rentalPlansFor(_rentContext.kind);
   const selected = plans.find((p) => p.id === _rentContext.planId);
   if (!selected || !selected.available) { if (errEl) errEl.textContent = 'Período indisponível. Escolha outro.'; return; }
+  const fingerprint = `${SITE.user.id || SITE.user.email || 'user'}:${_rentContext.albumId}:${_rentContext.kind}:${_rentContext.trackIndex ?? 'album'}:${_rentContext.planId}`;
+  const idempotencyKey = getCheckoutAttemptKey('rental', fingerprint);
+  _rentCheckoutInFlight = true;
   try {
     if (errEl) errEl.textContent = 'Abrindo checkout...';
     const r = await fetch('/api/payments?type=rental', {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ albumId: _rentContext.albumId, trackIndex: _rentContext.kind === 'track' ? _rentContext.trackIndex : null, planId: _rentContext.planId, kind: _rentContext.kind })
+      body: JSON.stringify({ albumId: _rentContext.albumId, trackIndex: _rentContext.kind === 'track' ? _rentContext.trackIndex : null, planId: _rentContext.planId, kind: _rentContext.kind, idempotencyKey })
     });
     const json = await r.json();
-    if (!r.ok || !json.ok || !json.checkoutUrl) { if (errEl) errEl.textContent = json.error || 'Não foi possível iniciar o pagamento.'; return; }
+    if (!r.ok || !json.ok || !json.checkoutUrl) {
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(json.code)) {
+        clearCheckoutAttemptKey('rental', fingerprint);
+      }
+      if (errEl) errEl.textContent = json.error || 'Não foi possível iniciar o pagamento.';
+      return;
+    }
     window.location.assign(json.checkoutUrl);
-  } catch (err) { console.error('[rent]', err); if (errEl) errEl.textContent = 'Gateway de pagamento indisponível.'; }
+  } catch (err) {
+    console.error('[rent]', err);
+    // Mantém a chave em falha de rede: a próxima tentativa poderá recuperar
+    // o checkout caso o servidor tenha concluído a criação.
+    if (errEl) errEl.textContent = 'Gateway de pagamento indisponível.';
+  } finally {
+    _rentCheckoutInFlight = false;
+  }
 }
 
 async function subscribe(planId) {
+  if (_subscriptionCheckoutInFlight) return;
   if (!SITE.user) { toast('Crie uma conta para assinar.', 'ℹ'); openModal('signupModal'); return; }
   let planInfo = SITE.plans[planId];
   if (!planInfo && (planId === 'premium' || planId === 'anual')) {
@@ -1251,19 +1674,30 @@ async function subscribe(planId) {
   const wantsPaid = planKind === 'premium' || planKind === 'anual' || ['premium', 'anual'].includes(planId);
   if (currentIsPremium && wantsPaid) { toast('Você já tem uma assinatura ativa.', 'ℹ'); closeModal('plansModal'); openManageModal(); return; }
   if (planInfo && planInfo.available === false) { toast('Pagamento indisponível para este plano.', '⚠'); return; }
+  const fingerprint = `${SITE.user.id || SITE.user.email || 'user'}:${backendPlanId}`;
+  const idempotencyKey = getCheckoutAttemptKey('subscription', fingerprint);
+  _subscriptionCheckoutInFlight = true;
   try {
     toast('Abrindo checkout seguro...', '✦');
     const r = await fetch('/api/payments?type=subscription', {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: backendPlanId })
+      body: JSON.stringify({ plan: backendPlanId, idempotencyKey })
     });
     const json = await r.json();
     if (!r.ok || !json.ok || !json.checkoutUrl) {
-      if (r.status === 409) { toast('Você já tem uma assinatura ativa.', 'ℹ'); closeModal('plansModal'); openManageModal(); return; }
+      if (!['CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_CONFLICT'].includes(json.code)) {
+        clearCheckoutAttemptKey('subscription', fingerprint);
+      }
+      if (r.status === 409 && json.code !== 'CHECKOUT_IN_PROGRESS' && json.code !== 'IDEMPOTENCY_CONFLICT') { toast(json.error || 'Você já tem uma assinatura ativa.', 'ℹ'); closeModal('plansModal'); openManageModal(); return; }
       toast(json.error || 'Pagamento indisponível.', '⚠'); return;
     }
     window.location.assign(json.checkoutUrl);
-  } catch (err) { console.error('[subscribe]', err); toast('Gateway de pagamento indisponível.', '⚠'); }
+  } catch (err) {
+    console.error('[subscribe]', err);
+    toast('Gateway de pagamento indisponível.', '⚠');
+  } finally {
+    _subscriptionCheckoutInFlight = false;
+  }
 }
 
 async function openManageModal() {
@@ -1350,7 +1784,7 @@ function bindGlobalEvents() {
       }
       case 'open-player': { if (e.target.closest('button')) break; openExpandedPlayer(actionEl.dataset.album, actionEl.dataset.trackId || Number(actionEl.dataset.trackIndex)); break; }
       case 'open-rent': { e.preventDefault(); e.stopPropagation(); openRentModal(actionEl.dataset.album, Number(actionEl.dataset.trackIndex)); break; }
-      case 'open-plans': { e.preventDefault(); e.stopPropagation(); openModal('plansModal'); break; }
+      case 'open-plans': { e.preventDefault(); e.stopPropagation(); closeModal('rentModal'); openModal('plansModal'); break; }
       case 'play-queue': {
         const idx = Number(actionEl.dataset.queueIndex);
         if (!Number.isInteger(idx) || !playerQueue[idx]) break;
@@ -1391,7 +1825,7 @@ function bindGlobalEvents() {
     });
   }
 
-  document.getElementById('navRadioLink')?.addEventListener('click', (e) => { e.preventDefault(); openRadioModal(); });
+  document.getElementById('navRadioLink')?.addEventListener('click', (e) => { e.preventDefault(); openRadioModalUI(); });
   document.getElementById('loginBtn')?.addEventListener('click', () => openModal('loginModal'));
   document.getElementById('signupBtn')?.addEventListener('click', () => openModal('signupModal'));
   document.getElementById('userChip')?.addEventListener('click', openAccountModal);
@@ -1446,9 +1880,13 @@ async function onLoginSubmit(e) {
     const json = await r.json();
     if (!r.ok || !json.ok) { errEl.textContent = json.error || 'E-mail ou senha incorretos.'; return; }
     errEl.textContent = '';
-    SITE.user = json.user; e.target.reset(); closeModal('loginModal');
+    // O backend devolve o plano no topo da resposta — mesmo formato do
+    // loadUser(), para o chip não piscar "Free" até o /me responder.
+    SITE.user = { ...json.user, plan: json.plan ?? json.user?.plan, planDegraded: json.planDegraded ?? false };
+    e.target.reset(); closeModal('loginModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast(`Bem-vindo, ${(json.user.name || json.user.email).split(' ')[0]}!`, '✦');
+    openPendingRent();
   } catch (err) { console.error('[login]', err); errEl.textContent = 'Serviço indisponível.'; }
 }
 
@@ -1467,9 +1905,12 @@ async function onSignupSubmit(e) {
     const json = await r.json();
     if (!r.ok || !json.ok) { errEl.textContent = json.error || 'Não foi possível criar a conta.'; return; }
     if (json.requiresEmailConfirmation) { errEl.textContent = 'Verifique seu e-mail para ativar a conta.'; return; }
-    SITE.user = json.user; e.target.reset(); closeModal('signupModal');
+    // Mesmo formato do loadUser(): conta nova nasce free, mas o campo fica preenchido.
+    SITE.user = { ...json.user, plan: json.plan ?? json.user?.plan ?? 'free', planDegraded: json.planDegraded ?? false };
+    e.target.reset(); closeModal('signupModal');
     await loadUser(); updateAuthUI(); renderDiscography(); renderSpotifySections(); renderArtistHero(); initCarousels();
     toast('Conta criada. Bem-vindo!', '✦');
+    openPendingRent();
   } catch (err) { console.error('[signup]', err); errEl.textContent = 'Serviço indisponível.'; }
 }
 
@@ -1593,17 +2034,117 @@ function initPlayer() {
   audio.addEventListener('timeupdate', onTimeUpdate);
   audio.addEventListener('play', onPlay);
   audio.addEventListener('pause', onPause);
+  audio.addEventListener('seeked', syncSiteMediaPosition); // NB-02: barra da notificação acompanha o seek
   audio.addEventListener('error', onError);
   audio.addEventListener('ended', onEnded);
   audio.addEventListener('loadedmetadata', syncProgress);
   audio.addEventListener('loadedmetadata', syncExpandedProgress);
   bindPlayerControls();
   bindFullscreenBtn();
+  setupSiteMediaSessionHandlers(); // NB-02: botões da notificação de mídia
   updateMuteButtons();
   console.log('[player] init OK');
 }
 
+// ─── NB-02 (05/12/2026): MEDIA SESSION NO SITE (index) ───────
+// O player dedicado (/player.html) já integra a notificação de mídia
+// (MS-01). O player do index (modal expandido) tocava sem MediaSession:
+// a notificação ficava sem título/artista/capa e sem botões. Aqui
+// completamos com o mesmo conjunto de ações.
+function siteMediaSessionAvailable() {
+  return 'mediaSession' in navigator && typeof MediaMetadata !== 'undefined';
+}
+
+function updateSiteMediaSession(track, album) {
+  if (!siteMediaSessionAvailable()) return;
+  try {
+    const coverImg = track?.coverUrl || album?.coverImage || album?.coverUrl;
+    const cover = safeMediaUrl(coverImg) || '/assets/img/tema.webp';
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track?.title || 'Sem título',
+      artist: 'Joseph Matthos',
+      album: album?.title || 'Álbum',
+      artwork: [96, 128, 192, 256, 384, 512].map((s) => ({ src: cover, sizes: `${s}x${s}` }))
+    });
+  } catch (e) { console.warn('[MediaSession]', e); }
+}
+
+function syncSiteMediaPosition() {
+  if (!siteMediaSessionAvailable() || !navigator.mediaSession.setPositionState) return;
+  if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: audio.duration,
+      playbackRate: audio.playbackRate || 1,
+      position: Math.max(0, Math.min(audio.currentTime || 0, audio.duration))
+    });
+  } catch (e) { /* estado mudou entre frames — ignora */ }
+}
+
+function syncSiteMediaSessionState() {
+  if (!siteMediaSessionAvailable()) return;
+  try { navigator.mediaSession.playbackState = audio && !audio.paused ? 'playing' : 'paused'; } catch {}
+  syncSiteMediaPosition();
+}
+
+function setupSiteMediaSessionHandlers() {
+  if (!siteMediaSessionAvailable()) return;
+  [['play', () => togglePlay()],
+   ['pause', () => { if (audio && !audio.paused) audio.pause(); }],
+   ['nexttrack', () => nextTrack()],
+   ['previoustrack', () => prevTrack()],
+   ['seekbackward', (d) => { if (audio) { audio.currentTime = Math.max(0, audio.currentTime - (Number(d.seekOffset) || 10)); syncSiteMediaPosition(); } }],
+   ['seekforward', (d) => { if (audio && Number.isFinite(audio.duration)) { audio.currentTime = Math.min(audio.duration, audio.currentTime + (Number(d.seekOffset) || 10)); syncSiteMediaPosition(); } }],
+   ['seekto', (d) => { if (audio && Number.isFinite(audio.duration) && Number.isFinite(d.seekTime)) { audio.currentTime = Math.max(0, Math.min(audio.duration, Number(d.seekTime))); syncSiteMediaPosition(); } }],
+   ['stop', () => { if (audio) audio.pause(); }]
+  ].forEach(([a, h]) => { try { navigator.mediaSession.setActionHandler(a, h); } catch {} });
+}
+
+// ─── Rádio: modal funcional (auditoria 28/11/2026) ────────────
+// O navRadioLink chamava openRadioModal() direto: o #radioModal
+// (header + #radioContent) nunca era exibido nem preenchido. Agora
+// o link abre o modal com os botões; openRadioModal() da rádio
+// continua sendo quem verifica premium e inicia a fila embaralhada.
+function openRadioModalUI() {
+  const content = document.getElementById('radioContent');
+  if (!content) { openRadioModal(); return; }
+
+  const active = isRadioActive();
+  content.innerHTML = `
+    <div class="radio-actions">
+      <button type="button" class="radio-play" id="radioPlayBtn">
+        <span aria-hidden="true">▶</span> ${active ? 'Reiniciar rádio' : 'Tocar rádio'}
+      </button>
+      ${active ? '<button type="button" class="radio-stop" id="radioStopBtn"><span aria-hidden="true">⏹</span> Encerrar rádio</button>' : ''}
+    </div>
+    <p class="radio-note">${active
+      ? 'A rádio está tocando — a fila embaralhada continua até você encerrar.'
+      : 'Toda a discografia em ordem aleatória; ao terminar, recomeça do início — sem parar.'}</p>`;
+
+  document.getElementById('radioPlayBtn')?.addEventListener('click', () => {
+    // M-5 (auditoria 03/12/2026): startPlayback:false — o play inline no
+    // player oculto do index era abortado pela navegação (e o player
+    // re-embaralha a fila sozinho em /player.html?radio=true). Aqui só
+    // validamos premium e persistimos a fila; quem toca é o player.
+    const ok = openRadioModal({ startPlayback: false });
+    if (!ok) { closeModal('radioModal'); return; }
+    // O index não tem player visível — a barra fixa foi aposentada
+    // (style.css: .player { display:none !important }) e toda reprodução
+    // do site abre player.html. O radio.js já persistiu a fila embaralhada
+    // no sessionStorage; ?radio=true retoma a fila com a UI completa.
+    window.location.assign('/player.html?radio=true');
+  });
+  document.getElementById('radioStopBtn')?.addEventListener('click', () => {
+    resetRadio();
+    closeModal('radioModal');
+    toast('Rádio encerrada. A faixa atual termina normalmente.', '⏹');
+  });
+
+  openModal('radioModal');
+}
+
 function checkAlbumHash() {
+  if (location.hash === '#planos') { openModal('plansModal'); return; }
   const m = location.hash.match(/^#album-(.+)$/);
   if (!m) return;
   const id = decodeURIComponent(m[1]);
@@ -1617,6 +2158,53 @@ function checkAlbumHash() {
 }
 
 window.addEventListener('hashchange', checkAlbumHash);
+
+// ─── DEEP-LINK DE ALUGUEL (?rent=<trackId>) ───────────────────
+// O player (player.js) envia o usuário para '/?rent=<id>' quando
+// ele precisa entrar na conta antes de alugar. Sem este tratamento,
+// o botão "Alugar" apenas levava ao index sem fazer nada.
+let _pendingRentTrackId = null;
+
+function checkRentParam() {
+  let rentTrackId = null;
+  try {
+    const params = new URLSearchParams(location.search);
+    rentTrackId = params.get('rent');
+    if (rentTrackId) {
+      // Limpa a query para não reabrir o modal ao recarregar a página.
+      history.replaceState(null, '', location.pathname + (location.hash || ''));
+    }
+  } catch {}
+  if (!rentTrackId) return;
+  rentTrackId = String(rentTrackId).trim();
+  if (!rentTrackId || rentTrackId.length > 128) return;
+  if (!SITE.user) {
+    _pendingRentTrackId = rentTrackId;
+    toast('Entre na sua conta para alugar.', 'ℹ');
+    openModal('loginModal');
+    return;
+  }
+  openRentModalByTrackId(rentTrackId);
+}
+
+function openRentModalByTrackId(trackId) {
+  let albumId = null;
+  for (const album of SITE.albums || []) {
+    if (!album || !album.id) continue;
+    const tracks = resolveAlbumTracks(album);
+    if (tracks.some((t) => t && t.id != null && String(t.id) === String(trackId))) { albumId = album.id; break; }
+  }
+  if (!albumId) { toast('Faixa indisponível para aluguel.', '⚠'); return; }
+  // openRentModal → findTrackByIndex aceita tanto o id da faixa quanto o índice.
+  openRentModal(albumId, trackId);
+}
+
+function openPendingRent() {
+  if (!_pendingRentTrackId) return;
+  const id = _pendingRentTrackId;
+  _pendingRentTrackId = null;
+  openRentModalByTrackId(id);
+}
 
 function toggleLike(albumId, trackIndex, btn) {
   if (!albumId || !Number.isFinite(trackIndex)) return;
@@ -1808,21 +2396,16 @@ async function renewSignedUrl() {
   const savedTime = audio?.currentTime || 0;
   const savedVolume = audio?.volume ?? lastVolume;
   try {
-    const r = await fetch(`/api/stream?trackId=${encodeURIComponent(trackId)}`, { credentials: 'same-origin', cache: 'no-store' });
-    const json = await r.json();
-    if (!r.ok || !json?.audioUrl) throw new Error(json?.error || 'URL não renovada');
-    currentStream.url = json.audioUrl;
-    currentStream.expiresIn = 300;
-    currentStream.loadedAt = Date.now();
-    audio.src = json.audioUrl;
+    // F-04: /api/stream responde 302 → bytes de áudio; renova reatribuindo o src
+    // (o elemento de mídia segue o redirect nativamente e envia os cookies)
+    audio.src = `/api/stream?trackId=${encodeURIComponent(trackId)}`;
     audio.volume = savedVolume;
     audio.load();
-    const restore = () => {
+    audio.addEventListener('loadedmetadata', () => {
       try { if (Number.isFinite(audio.duration) && savedTime < audio.duration) audio.currentTime = savedTime; }
       catch (err) { console.debug('[player] falha ao restaurar posição:', err); }
       if (wasPlaying) audio.play().catch(() => {});
-    };
-    audio.addEventListener('loadedmetadata', restore, { once: true });
+    }, { once: true });
     scheduleRenewal();
     console.log('[player] URL renovada');
   } catch (err) { console.warn('[player] renovação falhou:', err?.message); }
@@ -1886,6 +2469,7 @@ async function playFromDiscography(albumId, trackIndexOrId, opts = {}) {
   const artistEl = document.getElementById('nowArtist');
   if (artistEl) artistEl.textContent = `Joseph Matthos · ${album.title}`;
   syncExpandedPlayer(track, album, false);
+  updateSiteMediaSession(track, album); // NB-02: metadados na notificação de mídia
   updatePlayingHighlight();
   const src = `/api/stream?trackId=${encodeURIComponent(trackId)}`;
   const source = 'auto';
@@ -1940,7 +2524,8 @@ function nextTrack() {
   playerQueueIndex++;
   const item = playerQueue[playerQueueIndex];
   playFromDiscography(item.albumId, item.trackId, { fromQueue: true });
-  setTimeout(() => { renderTracklistPanel(); }, 100);
+  // PERF: era setTimeout(100ms) — atraso artificial na troca de faixa.
+  try { renderTracklistPanel(); } catch {}
 }
 
 function prevTrack() {
@@ -1950,7 +2535,8 @@ function prevTrack() {
   playerQueueIndex--;
   const item = playerQueue[playerQueueIndex];
   playFromDiscography(item.albumId, item.trackId, { fromQueue: true });
-  setTimeout(() => { renderTracklistPanel(); }, 100);
+  // PERF: era setTimeout(100ms) — atraso artificial na troca de faixa.
+  try { renderTracklistPanel(); } catch {}
 }
 
 function onEnded() { if (isRadioActive() && onRadioTrackEnded()) return; nextTrack(); }
@@ -2076,6 +2662,7 @@ function onPlay() {
   if (expandedBtn) expandedBtn.classList.add('playing');
   if (expandedIcon) expandedIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/>';
   updateMuteButtons();
+  syncSiteMediaSessionState(); // NB-02: notificação vira "tocando" + posição
 }
 
 function onPause() {
@@ -2084,6 +2671,7 @@ function onPause() {
   const expandedBtn = document.getElementById('expandedPlayBtn'); const expandedIcon = document.getElementById('expandedPlayIcon');
   if (expandedBtn) expandedBtn.classList.remove('playing');
   if (expandedIcon) expandedIcon.innerHTML = '<path d="M8 5v14l11-7z" fill="currentColor"/>';
+  syncSiteMediaSessionState(); // NB-02: notificação vira "pausado"
 }
 
 async function onError(e) {

@@ -20,10 +20,11 @@
      - Quando o backend funciona, o site lê do banco.
 
    📦 Fonte de verdade (produção):
-     - `albums` + `tracks`   → estrutura da discografia
-     - `site_content`        → textos, hero, sobre, filosofia, planos, contato, aparência
-     - env vars (MP_*)       → preços dos planos de assinatura
-     - env vars (RENTAL_*)   → preços dos planos de aluguel
+     - `albums` + `tracks`        → estrutura da discografia
+     - `site_content`             → textos, hero, sobre, filosofia, planos, contato, aparência
+     - tabelas `plans` + `rental_products` → preços (geridos pelo painel
+       administrativo; o front recebe `plans[]` e `rentalPlans[]` do
+       /api/public). NENHUMA env de preço no backend e NENHUM preço aqui.
 
    🚫 Áudios e álbuns NÃO moram aqui.
      Eles vêm de /api/public (albums + tracks) e /api/stream (URLs).
@@ -118,7 +119,7 @@ export const DEFAULT_CONTENT = {
 
   discografia: {
     title: "Disco<span class=\"gold\">grafia</span>",
-    subtitle: "Explore álbuns, EPs e singles. Visitantes ouvem prévias de 30s. Assinantes Premium têm acesso completo + downloads."
+    subtitle: "Explore álbuns, EPs e singles. Visitantes ouvem prévias de 30s. Assinantes Premium têm acesso completo ao catálogo." // AUD-J2 (05/12/2026): removida a promessa de "downloads" — os Termos de Uso (§5) garantem acesso via streaming, sem download do arquivo de áudio; o copy não pode contradizer o contrato.
   },
 
   playlists: [
@@ -226,14 +227,10 @@ export const DEFAULT_CONTENT = {
 // ------------------------------------------------------------
 // ⚠️ PREÇOS NÃO FICAM AQUI.
 //
-// Fonte de verdade: `/api/public` (campo `rentalPlans[]`).
-// O backend lê das envs:
-//   RENTAL_PRICE_24H
-//   RENTAL_PRICE_48H
-//   RENTAL_PRICE_3D
-//   RENTAL_PRICE_5D
-//   RENTAL_PRICE_10D
-//   RENTAL_PRICE_15D
+// Fonte de verdade: `/api/public` (campo `rentalPlans[]`), que lê a
+// tabela `rental_products` gerida pelo painel administrativo (UP-04:
+// preço por produto de aluguel, por faixa/álbum — não existe campo de
+// preço em tracks nem env RENTAL_PRICE_*).
 //
 // Este array é usado APENAS como fallback quando /api/public
 // falha ou ainda não carregou. NUNCA exibe `price` daqui.

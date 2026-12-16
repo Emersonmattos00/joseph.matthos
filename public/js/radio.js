@@ -1,16 +1,26 @@
 /* ============================================================
-   js/radio.js — Rádio Joseph Matthos
+   js/radio.js — Rádio Joseph Matthos (CORRIGIDO — v2)
    ------------------------------------------------------------
-   Versão revisada:
-   - Validação das dependências
-   - Verificação Premium
-   - Validação dos identificadores das faixas
-   - Padronização da fila com trackId
-   - Compatibilidade com player.js
-   - Embaralhamento seguro
-   - Tratamento de falhas do sessionStorage
-   - Proteção contra cliques duplicados
-   - Persistência do estado entre páginas
+   Auditoria 26/11/2026 — correções aplicadas sobre o original:
+   R-01 (P1): a fila agora é INJETADA no player do site via as
+       dependências que o site.js já fornece (setQueue +
+       playFromDiscography) em vez de redirecionar para
+       /player.html?radio=true — página que não lê nenhuma chave
+       de rádio (beco sem saída). Modo legado mantido como
+       fallback documentado.
+   R-03 (P2): onRadioTrackEnded agora implementado — no fim da
+       fila, a rádio REINICIA do começo ("sem parar" real) e
+       devolve true para o site não avançar por cima.
+   R-05 (P2): feedback via deps.toast (fallback alert); o gate
+       premium não empilha mais alert + plansModal.
+   R-06 (P2): _radioOpening é resetado em pageshow (bfcache) e
+       antes da navegação no modo legado — botão não morre após
+       voltar por Back.
+   API pública preservada: initRadio, openRadioModal,
+   onRadioTrackEnded, syncRadioOnTrackChange, isRadioActive,
+   resetRadio. Dependências opcionais aceitas: setQueue,
+   playFromDiscography, getQueue, getQueueIndex, setQueueIndex,
+   toast.
    ============================================================ */
 
 'use strict';
@@ -24,6 +34,7 @@ const RADIO_STORAGE = {
 let _deps = null;
 let _radioOpening = false;
 let _radioActive = false;
+let _inlineMode = false;
 
 /* ============================================================
    STORAGE
@@ -54,6 +65,22 @@ function storageRemove(key) {
   } catch (error) {
     console.warn('[radio] Falha ao remover sessão:', error);
   }
+}
+
+/* ============================================================
+   FEEDBACK (R-05)
+   ============================================================ */
+
+function notify(message) {
+  if (_deps && typeof _deps.toast === 'function') {
+    try {
+      _deps.toast(message, '📻');
+      return;
+    } catch (error) {
+      console.warn('[radio] toast falhou, usando alert:', error);
+    }
+  }
+  alert(message);
 }
 
 /* ============================================================
@@ -89,7 +116,26 @@ export function initRadio(deps) {
 
   _deps = deps;
 
+  // R-01: modo inline — o site fornece os hooks do player próprio.
+  _inlineMode =
+    typeof deps.setQueue === 'function' &&
+    typeof deps.playFromDiscography === 'function';
+
   _radioActive = storageGet(RADIO_STORAGE.active) === 'true';
+
+  // R-06: voltar por Back (bfcache) restaurava a página com o
+  // guard de cliques travado — resetar quando a página reaparece.
+  window.addEventListener('pageshow', () => {
+    _radioOpening = false;
+  });
+
+  if (!_inlineMode) {
+    console.warn(
+      '[radio] Modo legado: hooks do player (setQueue/playFromDiscography) ' +
+      'ausentes — a fila será salva e o navegador redirecionado. ' +
+      'Sem consumo do lado do player, a rádio não toca.'
+    );
+  }
 
   return true;
 }
@@ -165,7 +211,7 @@ function normalizeTrack(track) {
    ABRIR RÁDIO
    ============================================================ */
 
-export function openRadioModal() {
+export function openRadioModal(options = {}) {
   if (_radioOpening) return false;
 
   const deps = _deps;
@@ -175,16 +221,23 @@ export function openRadioModal() {
     return false;
   }
 
+  // M-5 (auditoria 03/12/2026): startPlayback=false — usado pela UI do
+  // modal no index, que navega para /player.html?radio=true logo em seguida.
+  // Nesse fluxo, iniciar o player oculto do index era puro desperdício:
+  // request de stream abortado pela navegação e o player re-embaralha a
+  // própria fila (startRadio não consome a fila persistida aqui).
+  const startPlayback = options.startPlayback !== false;
+
   try {
     _radioOpening = true;
 
-    // Verifica assinatura.
+    // Verifica assinatura (R-05: toast em vez de alert duplo).
     const premium = deps.isPremium();
 
     if (premium !== true) {
       _radioOpening = false;
 
-      alert(
+      notify(
         'A Rádio Joseph Matthos é exclusiva para assinantes Premium.'
       );
 
@@ -197,7 +250,7 @@ export function openRadioModal() {
     const allTracks = deps.collectAllTracks();
 
     if (!Array.isArray(allTracks) || !allTracks.length) {
-      alert(
+      notify(
         'Nenhuma faixa publicada disponível para a rádio.'
       );
 
@@ -216,7 +269,7 @@ export function openRadioModal() {
         allTracks
       );
 
-      alert(
+      notify(
         'Não foi possível montar a rádio. O catálogo precisa ser verificado.'
       );
 
@@ -244,7 +297,39 @@ export function openRadioModal() {
       trackIndex: track.trackIndex
     }));
 
-    // Salva a fila.
+    // ── R-01: modo inline — injeta a fila no player do site ──
+    if (_inlineMode) {
+      deps.setQueue(playerQueue);
+
+      if (typeof deps.setQueueIndex === 'function') {
+        deps.setQueueIndex(0);
+      }
+
+      _radioActive = true;
+      storageSet(RADIO_STORAGE.queue, JSON.stringify(playerQueue));
+      storageSet(RADIO_STORAGE.index, '0');
+      storageSet(RADIO_STORAGE.active, 'true');
+
+      // M-5: com startPlayback=false (modal do index → navegação),
+      // apenas persiste a fila e marca ativo — SEM tocar aqui.
+      if (!startPlayback) {
+        _radioOpening = false;
+        return true;
+      }
+
+      const first = playerQueue[0];
+
+      // fromQueue:true preserva a fila injetada — sem isso o site
+      // reconstruiria a fila pelo álbum (buildQueueForAlbum).
+      deps.playFromDiscography(first.albumId, first.trackId, {
+        fromQueue: true
+      });
+
+      _radioOpening = false;
+      return true;
+    }
+
+    // ── Modo legado (sem hooks do player) ──
     const savedQueue = storageSet(
       RADIO_STORAGE.queue,
       JSON.stringify(playerQueue)
@@ -263,7 +348,7 @@ export function openRadioModal() {
     if (!savedQueue || !savedIndex || !savedActive) {
       resetRadio();
 
-      alert(
+      notify(
         'Não foi possível iniciar a rádio. Verifique o armazenamento do navegador.'
       );
 
@@ -272,6 +357,10 @@ export function openRadioModal() {
     }
 
     _radioActive = true;
+
+    // R-06: reset antes de navegar — se o redirecionamento falhar
+    // (ou for bloqueado), o botão continua utilizável.
+    _radioOpening = false;
 
     // Redireciona para o player.
     window.location.assign('/player.html?radio=true');
@@ -286,7 +375,7 @@ export function openRadioModal() {
 
     _radioOpening = false;
 
-    alert(
+    notify(
       'Ocorreu um erro ao iniciar a Rádio Joseph Matthos.'
     );
 
@@ -299,12 +388,55 @@ export function openRadioModal() {
    ============================================================ */
 
 export function onRadioTrackEnded() {
-  // A navegação das faixas é controlada pelo player.js.
-  return false;
+  // R-03: continuação real. O site chama isto no 'ended' do áudio:
+  //   if (isRadioActive() && onRadioTrackEnded()) return;
+  //   nextTrack();
+  // No meio da fila devolvemos false (o nextTrack do site avança
+  // pela fila injetada). No FIM da fila a rádio reinicia do começo
+  // ("sem parar") e devolvemos true para o site não sobrepor.
+  if (!_radioActive || !_deps || !_inlineMode) return false;
+
+  const getQueue = _deps.getQueue;
+  const getIndex = _deps.getQueueIndex;
+
+  if (typeof getQueue !== 'function' || typeof getIndex !== 'function') {
+    return false;
+  }
+
+  const queue = getQueue();
+
+  if (!Array.isArray(queue) || !queue.length) return false;
+
+  const index = getIndex();
+
+  if (!Number.isInteger(index) || index < 0) return false;
+
+  if (index < queue.length - 1) return false;
+
+  const first = queue[0];
+
+  if (
+    !first ||
+    typeof _deps.setQueueIndex !== 'function' ||
+    typeof _deps.playFromDiscography !== 'function'
+  ) {
+    return false;
+  }
+
+  try {
+    _deps.setQueueIndex(0);
+    _deps.playFromDiscography(first.albumId, first.trackId, {
+      fromQueue: true
+    });
+    return true;
+  } catch (error) {
+    console.error('[radio] Falha ao reiniciar a rádio:', error);
+    return false;
+  }
 }
 
 export function syncRadioOnTrackChange() {
-  // A sincronização da fila é controlada pelo player.js.
+  // A sincronização de índice é controlada pelo player do site.
   return false;
 }
 
